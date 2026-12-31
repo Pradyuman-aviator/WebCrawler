@@ -98,7 +98,7 @@ const thread = () => {
     { objectID: "7", title: "Ask HN: Who is hiring? (May)", created_at: "2026-05-01T00:00:00Z" },
   ] }));
   bench.world.set(`${hn}/search`, JSON.stringify({ hits: [
-    { objectID: "71", parent_id: 7, author: "ada", created_at: "2026-05-02T00:00:00Z", comment_text: "Beta Pay (https://beta.test) | Python Engineer | Remote (India) | Full-time<p>We build payments in python. Write to jobs@beta.test or ada [at] beta.test" },
+    { objectID: "71", parent_id: 7, author: "ada", created_at: "2026-05-02T00:00:00Z", comment_text: "Beta Pay (<a href=\"https://beta.test/careers/python\">https://beta.test/car...</a>) | Python Engineer | Remote (India) | Full-time<p>We build payments in python. Write to jobs@beta.test or ada [at] beta.test" },
     { objectID: "72", parent_id: 71, author: "bob", created_at: "2026-05-02T00:00:00Z", comment_text: "Is python | remote ok?" },
   ] }));
 };
@@ -112,7 +112,7 @@ describe("discover_companies and find_referral_leads", () => {
     ]));
     const result = await bench.call("discover_companies", { query: "python", location: "India" });
     expect(result.status).toBe("ok");
-    expect(result.companies).toMatchObject([{ company: "Gamma", website: "https://gamma.test" }, { company: "Beta Pay", website: "https://beta.test" }]);
+    expect(result.companies).toMatchObject([{ company: "Gamma", website: "https://gamma.test" }, { company: "Beta Pay", website: "https://beta.test/careers/python" }]);
     expect(JSON.stringify(result)).not.toMatch(/@beta|\[at\]/);
   });
 

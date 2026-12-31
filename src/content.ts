@@ -80,6 +80,8 @@ turndown.remove(["script", "style", "noscript"]);
 export const toMarkdown = (html: string) => (html ? turndown.turndown(html) : "");
 const tidyMarkdown = (text: string) =>
   text
+    // Some links carry kilobytes of tracking or state after the "?".
+    .replace(/(\]\([^\s?)]*)\?[^\s)]{200,}(?=\))/g, "$1")
     .replace(/[^\S\n]+$/gm, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();

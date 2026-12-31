@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 import type { App } from "../app.js";
+import { linksOf } from "../content.js";
 import { iso } from "../db.js";
 import { CrawlError, toCrawlError } from "../errors.js";
 import { canSearch, searchWeb } from "../search.js";
@@ -117,7 +118,7 @@ export async function discoverCompanies(
       .map((post) => ({
         company: post.company,
         about: clip(noMail(oneLine(post.text)), 200),
-        website: post.text.match(/https?:\/\/[^\s)|]+/)?.[0] ?? null,
+        website: post.website,
         location: "",
         source: "Hacker News" as const,
         source_url: post.url,
@@ -175,6 +176,8 @@ async function hiringPosts(app: App, query: string, months: number) {
       posts.push({
         company,
         text,
+        // The visible text shortens long addresses; the link does not.
+        website: linksOf(hit.comment_text ?? "", "https://news.ycombinator.com/")[0]?.url ?? null,
         author: hit.author ?? "",
         at: hit.created_at,
         url: `https://news.ycombinator.com/item?id=${hit.objectID}`,
