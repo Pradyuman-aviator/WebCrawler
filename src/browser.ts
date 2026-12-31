@@ -1,14 +1,245 @@
-/** Renders pages that plain HTTP cannot read. */
-import { CrawlError } from "./errors.js";
+/**
+ * Renders pages that plain HTTP cannot read, with Crawlee's browser pool and
+ * the Chrome or Edge that is already installed. The browser has no way out of
+ * its own: all its traffic passes a small local proxy with the same address
+ * check as plain requests.
+ */
+import { createServer, request, type Server } from "node:http";
+import { type AddressInfo, connect } from "node:net";
+import { BrowserPool, PlaywrightPlugin } from "@crawlee/browser-pool";
+import { chromium, type LaunchOptions, type Page, type Route } from "playwright-core";
+import type { Config } from "./config.js";
+import { CrawlError, toCrawlError } from "./errors.js";
+import { bareHost, type Net, USER_AGENT } from "./net.js";
 
 export type Rendered = { html: string; url: string; status: number; ms: number };
 export interface Browser {
+  /** Presses "load more" up to `loadMore` times before reading the page. */
   render(url: string, options: { loadMore: number }): Promise<Rendered>;
   close(): Promise<void>;
 }
-export const noBrowser: Browser = {
-  render: async () => {
-    throw new CrawlError("not_configured", "This page needs a browser, and rendering is off.");
-  },
-  close: async () => {},
-};
+
+const NOT_NEEDED = new Set(["image", "media", "font"]);
+const MORE =
+  /^\s*(?:load|show|view|see)\s+(?:\d+\s+)?more\b|^\s*more (?:jobs|results|openings|roles)\b/i;
+
+const newPool = (launchOptions: LaunchOptions) =>
+  new BrowserPool({
+    browserPlugins: [new PlaywrightPlugin(chromium, { launchOptions, useIncognitoPages: true })],
+    useFingerprints: false,
+    maxOpenPagesPerBrowser: 3,
+  });
+type Pool = ReturnType<typeof newPool>;
+
+export class LocalBrowser implements Browser {
+  private proxy: Promise<Server> | null = null;
+  private pool: Pool | null = null;
+
+  constructor(
+    private readonly net: Net,
+    private readonly config: Config,
+  ) {}
+
+  async render(raw: string, options: { loadMore: number }): Promise<Rendered> {
+    const url = this.net.checkUrl(raw);
+    await this.net.allow(url);
+    const started = Date.now();
+    const page = await this.open();
+    try {
+      let refused: CrawlError | null = null;
+      await page.route("**/*", async (route) => {
+        const problem = await this.problemWith(route, page, url);
+        if (!problem) return route.continue();
+        if (problem instanceof CrawlError && isMain(route, page)) refused = problem;
+        return route.abort();
+      });
+      page.on("popup", (popup) => void popup.close());
+      page.on("dialog", (dialog) => void dialog.dismiss());
+      const answer = await page
+        .goto(url.toString(), { waitUntil: "domcontentloaded", timeout: 30_000 })
+        .catch((error) => {
+          throw refused ?? browserError(error);
+        });
+      await settle(page);
+      for (let i = 0; i < options.loadMore; i += 1) if (!(await pressMore(page))) break;
+      const at = this.net.checkUrl(page.url());
+      // The browser follows redirects by itself, so the last stop is checked here.
+      if (at.href !== url.href) await this.net.permit(at);
+      return {
+        html: await page.evaluate(serialize),
+        url: at.toString(),
+        status: answer?.status() ?? 200,
+        ms: Date.now() - started,
+      };
+    } catch (error) {
+      throw error instanceof CrawlError ? error : browserError(error);
+    } finally {
+      await page.close().catch(() => {});
+    }
+  }
+
+  /** Returns why a request must not leave the browser, or null. */
+  private async problemWith(route: Route, page: Page, first: URL) {
+    const request = route.request();
+    const type = request.resourceType();
+    if (NOT_NEEDED.has(type)) return "not needed";
+    try {
+      const url = new URL(request.url());
+      if (!/^https?:$/.test(url.protocol)) return null;
+      this.net.checkUrl(url);
+      if (request.isNavigationRequest()) {
+        // Only a form can start a navigation that is not a GET.
+        if (request.method() !== "GET") return "form";
+        if (isMain(route, page) && url.href !== first.href) await this.net.allow(url);
+      } else if (type === "xhr" || type === "fetch") await this.net.permit(url);
+      return null;
+    } catch (error) {
+      return toCrawlError(error);
+    }
+  }
+
+  private async open(): Promise<Page> {
+    this.proxy ??= startProxy(this.net);
+    const { port } = (await this.proxy).address() as AddressInfo;
+    const context = {
+      userAgent: USER_AGENT,
+      locale: "en-US",
+      acceptDownloads: false,
+      serviceWorkers: "block" as const,
+    };
+    if (this.pool) return (await this.pool.newPage({ pageOptions: context })) as Page;
+    const choices: LaunchOptions[] = this.config.BROWSER_PATH
+      ? [{ executablePath: this.config.BROWSER_PATH }]
+      : [{ channel: "chrome" }, { channel: "msedge" }, {}];
+    for (const choice of choices) {
+      const pool = newPool({
+        ...choice,
+        headless: true,
+        chromiumSandbox: true,
+        proxy: { server: `http://127.0.0.1:${port}` },
+        args: ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
+      });
+      try {
+        const page = (await pool.newPage({ pageOptions: context })) as Page;
+        this.pool = pool;
+        return page;
+      } catch {
+        await pool.destroy();
+      }
+    }
+    throw new CrawlError(
+      "not_configured",
+      "This page needs a browser, and no Chrome, Edge or Chromium could be started.",
+      "Tell the user to install Chrome or set WEBCRAWLER_BROWSER_PATH.",
+    );
+  }
+
+  async close(): Promise<void> {
+    await this.pool?.destroy();
+    const proxy = await this.proxy;
+    proxy?.closeAllConnections();
+    proxy?.close();
+    this.pool = this.proxy = null;
+  }
+}
+
+const isMain = (route: Route, page: Page) =>
+  route.request().isNavigationRequest() && route.request().frame() === page.mainFrame();
+
+function browserError(error: unknown): CrawlError {
+  const message = error instanceof Error ? error.message.split("\n")[0]! : String(error);
+  return /timeout/i.test(message)
+    ? new CrawlError("timeout", "The page did not load in time.")
+    : new CrawlError("network", `The browser could not load the page (${message.slice(0, 160)}).`);
+}
+
+/** Waits until the network is quiet, or long enough. */
+const settle = (page: Page) =>
+  page
+    .waitForLoadState("networkidle", { timeout: 8000 })
+    .catch(() => {})
+    .then(() => page.waitForTimeout(300));
+
+/** Presses a "load more" button that is not part of a form. */
+async function pressMore(page: Page): Promise<boolean> {
+  const before = await page.evaluate(() => document.body.innerHTML.length);
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  const button = page.locator("button, [role=button], a").filter({ hasText: MORE }).last();
+  if (await button.isVisible().catch(() => false)) {
+    const safe = await button.evaluate(
+      (el) =>
+        !el.closest("form") &&
+        (el.tagName !== "A" || !/^https?:/i.test(el.getAttribute("href") ?? "")),
+    );
+    if (safe) await button.click({ timeout: 3000 }).catch(() => {});
+  }
+  await settle(page);
+  return (await page.evaluate(() => document.body.innerHTML.length)) > before;
+}
+
+/** The page as HTML, with open shadow roots written out as normal content. */
+function serialize(): string {
+  const open = (from: ParentNode) => {
+    for (const el of from.querySelectorAll("*")) {
+      if (!el.shadowRoot) continue;
+      open(el.shadowRoot);
+      const copy = document.createElement("div");
+      copy.innerHTML = el.shadowRoot.innerHTML;
+      el.append(copy);
+    }
+  };
+  open(document);
+  return document.documentElement.outerHTML;
+}
+
+/** Forwards the browser's traffic after the shared address check. */
+function startProxy(net: Net): Promise<Server> {
+  const server = createServer((from, to) => {
+    let url: URL;
+    try {
+      url = net.checkUrl(from.url ?? "");
+    } catch {
+      to.writeHead(403).end();
+      return;
+    }
+    const { "proxy-connection": _, ...headers } = from.headers;
+    const out = request(
+      url,
+      { method: from.method, headers, lookup: net.lookup, agent: false },
+      (answer) => {
+        to.writeHead(answer.statusCode ?? 502, answer.headers);
+        answer.pipe(to);
+      },
+    );
+    out.on("error", () => (to.headersSent ? to.destroy() : to.writeHead(502).end()));
+    from.on("error", () => out.destroy());
+    from.pipe(out);
+  });
+  server.on("connect", (from, client, head) => {
+    client.on("error", () => client.destroy());
+    let url: URL;
+    try {
+      url = net.checkUrl(`https://${from.url}`);
+    } catch {
+      client.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+      return;
+    }
+    const out = connect(
+      { host: bareHost(url), port: Number(url.port || 443), lookup: net.lookup },
+      () => {
+        client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+        out.write(head);
+        out.pipe(client).pipe(out);
+      },
+    );
+    out.on("error", () => client.end("HTTP/1.1 502 Bad Gateway\r\n\r\n"));
+    client.on("close", () => out.destroy());
+  });
+  return new Promise((done, fail) => {
+    server.once("error", fail);
+    server.listen(0, "127.0.0.1", () => {
+      server.unref();
+      done(server);
+    });
+  });
+}

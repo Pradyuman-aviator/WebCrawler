@@ -1,6 +1,6 @@
 /** Wires the parts together. One App serves any number of MCP connections. */
 import type { Dispatcher } from "undici";
-import { type Browser, noBrowser } from "./browser.js";
+import { type Browser, LocalBrowser } from "./browser.js";
 import type { Config } from "./config.js";
 import { type Db, openDb } from "./db.js";
 import { Jobs } from "./jobs/service.js";
@@ -22,7 +22,7 @@ export function createApp(
 ): App {
   const db = openDb(config.DATA_DIR);
   const net = new Net(db, config, parts.dispatcher);
-  const browser = parts.browser ?? noBrowser;
+  const browser = parts.browser ?? new LocalBrowser(net, config);
   const pages = new Pages(db, net, browser, config);
   const jobs = new Jobs(db, net, pages);
   return {

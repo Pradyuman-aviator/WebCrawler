@@ -165,13 +165,18 @@ export class Net {
 
   /** robots.txt first, then this host's turn. Also used by the browser. */
   async allow(url: URL): Promise<void> {
+    await this.permit(url);
+    await this.turn(url.host);
+  }
+
+  /** Throws when robots.txt does not allow the address. */
+  async permit(url: URL): Promise<void> {
     const robots = await this.robotsFor(url);
     if (robots && robots.isAllowed(url.toString(), ROBOTS_NAME) === false)
       throw new CrawlError(
         "robots_disallowed",
         `robots.txt on ${url.host} does not allow ${url.pathname}`,
       );
-    await this.turn(url.host);
   }
 
   /** Reserves the next slot in the database, so several servers share it. */
