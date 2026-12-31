@@ -216,3 +216,31 @@ describe("verify", () => {
     expect(results.map((row: { found: boolean }) => row.found)).toEqual([true, false]);
   });
 });
+
+describe("bad input", () => {
+  it("refuses a page made to nest without end, at once", async () => {
+    bench = await makeBench();
+    const url = "https://deep.test/careers";
+    bench.world.set(
+      url,
+      `<html><body>${"<div>".repeat(200_000)}Hi${"</div>".repeat(200_000)}</body></html>`,
+    );
+    const started = Date.now();
+    for (const [name, input] of [
+      ["scrape", { url }],
+      ["find_jobs", { company: url }],
+    ] as const)
+      expect(await bench.call(name, input)).toMatchObject({
+        status: "failed",
+        message: expect.stringContaining("too deeply"),
+      });
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  it("names an input it does not know instead of ignoring it", async () => {
+    bench = await makeBench();
+    const answer = await bench.call("find_jobs", { url: "https://a.test/careers" });
+    expect(answer.isError).toBe(true);
+    expect(answer.message).toContain("url");
+  });
+});

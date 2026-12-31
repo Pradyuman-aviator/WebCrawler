@@ -18,7 +18,8 @@ export function createServer(app: App): McpServer {
       tool.name,
       {
         description: tool.description,
-        inputSchema: tool.input,
+        // A misnamed input must not be dropped in silence.
+        inputSchema: tool.input.strict(),
         outputSchema: tool.output,
         annotations: { readOnlyHint: tool.readOnly ?? false, openWorldHint: true },
       },

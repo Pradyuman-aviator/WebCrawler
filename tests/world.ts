@@ -172,7 +172,9 @@ export async function connect(app: App) {
     async call(name: string, input: Record<string, unknown> = {}) {
       const result = await client.callTool({ name, arguments: input }, { timeout: 600_000 });
       const [first] = result.content as Array<{ text: string }>;
-      return { ...JSON.parse(first!.text), isError: result.isError ?? false };
+      // Input that does not fit is answered by the MCP library in plain text.
+      const body = first!.text.startsWith("{") ? JSON.parse(first!.text) : { message: first!.text };
+      return { ...body, isError: result.isError ?? false };
     },
     close: () => client.close(),
   };
