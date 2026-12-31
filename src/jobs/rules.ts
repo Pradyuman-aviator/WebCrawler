@@ -5,6 +5,7 @@
  */
 import * as cheerio from "cheerio";
 import { z } from "zod";
+import { NEXT_BUTTON, PAGE_BREAK } from "../browser.js";
 import { safeUrl, visibleText } from "../content.js";
 import type { Page } from "../pages.js";
 import { flat, htmlToText, oneLine, toIsoDate } from "../text.js";
@@ -434,6 +435,10 @@ export function nextPage(page: Page): string | null {
 }
 export const hasMoreButton = (html: string) =>
   /<(?:button|a)\b[^>]*>(?:\s|<[^>]+>)*(?:load|show|view|see)\s+(?:\d+\s+)?more\b/i.test(html);
+
+/** A list that goes on behind a button. Only the last page read counts. */
+export const hasNextButton = (html: string) =>
+  cheerio.load(html.split(PAGE_BREAK).at(-1)!)(NEXT_BUTTON).length > 0;
 
 /** Postings of one site share a folder, as in "/openings/123". Menus do not. */
 function shareFolder(jobs: RawJob[]): boolean {

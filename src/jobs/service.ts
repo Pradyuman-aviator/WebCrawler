@@ -1,5 +1,6 @@
 /** The job tools' engine: resolves employers, reads sources, finds and explains jobs. */
 import * as cheerio from "cheerio";
+import { PAGE_BREAK } from "../browser.js";
 import { readContent, visibleText } from "../content.js";
 import { type Db, idFor, iso } from "../db.js";
 import { CrawlError, toCrawlError } from "../errors.js";
@@ -17,7 +18,7 @@ import { matchesPlace } from "./places.js";
 import { readPostings } from "./posting.js";
 import { Profiles } from "./profiles.js";
 import { type Requirement, readRequirements } from "./requirements.js";
-import { applyRules, hasMoreButton, nextPage, statedTotal } from "./rules.js";
+import { applyRules, hasMoreButton, hasNextButton, nextPage, statedTotal } from "./rules.js";
 import { findBoard, saysNoneOpen } from "./site.js";
 import { type Diff, type Job, type Source, Store } from "./store.js";
 import { matchScore, readLevel } from "./titles.js";
@@ -272,17 +273,19 @@ export class Jobs {
   /** Learned rules over every page of the list. */
   async readLearned(source: Source, first: Page, ask = true): Promise<SiteRead | null> {
     let page = first;
-    if (hasMoreButton(page.body) || source.pagination === "load_more") {
+    const buttons = source.pagination === "load_more" || source.pagination === "next_button";
+    if (buttons || hasMoreButton(page.body) || hasNextButton(page.body)) {
       const more = await this.pages
-        .load(page.finalUrl, { render: "always", loadMore: 15, maxAgeMs: 60_000 })
+        .load(page.finalUrl, { render: "always", loadMore: 15, nextPages: MAX_PAGES - 1 })
         .catch(() => null);
       if (more) page = more;
     }
     const read = await this.profiles.read(source, page, ask);
     if (!read) return null;
     const jobs = new Map(read.jobs.map((job) => [`${job.url}|${job.jobId}`, job]));
-    let pagination = page.via === "browser" && page !== first ? "load_more" : "one_page";
-    let cut = false;
+    let pagination = page === first ? "one_page" : "load_more";
+    if (page.body.includes(PAGE_BREAK)) pagination = "next_button";
+    let cut = hasNextButton(page.body);
     for (let i = 1, next = nextPage(page); next; next = nextPage(page), i += 1) {
       if (i >= MAX_PAGES) {
         cut = true;

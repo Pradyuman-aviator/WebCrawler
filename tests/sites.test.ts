@@ -250,6 +250,17 @@ describe("lists that a script fills", () => {
 });
 
 describe("silent failures", () => {
+  it("calls a list incomplete when more pages are behind a button", async () => {
+    bench = await makeBench({ env: { WEBCRAWLER_BROWSER: "off" } });
+    change(
+      listPage(someJobs(7)).replace(
+        "</section>",
+        '</section><div class="pagination"><button aria-label="Next page">Next</button></div>',
+      ),
+    );
+    expect(await read()).toMatchObject({ status: "partial", count: 7 });
+  });
+
   it("calls a list that suddenly empties suspicious and closes nothing", async () => {
     bench = await makeBench();
     const feed = "https://boards-api.greenhouse.io/v1/boards/acme/jobs";

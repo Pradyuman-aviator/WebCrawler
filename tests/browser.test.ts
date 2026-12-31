@@ -57,6 +57,18 @@ describe.skipIf(!usable)("the browser", () => {
     expect(world.seen.filter((line) => line.includes("secret"))).toEqual([]);
   }, 60_000);
 
+  it("reads every page of a list that only has a next button", async () => {
+    const script = `let n=1;const draw=()=>{list.innerHTML=[1,2,3,4].map(i=>'<li><a href="/jobs/'+n+i+'">Backend Engineer '+n+i+'</a></li>').join("");next.disabled=n===3};next.onclick=()=>{n++;draw()};draw()`;
+    world.set(
+      at("/careers"),
+      `<html><body><h1>Open positions</h1><p>${words}</p><ul id="list"></ul><div class="pagination"><button id="next" aria-label="Next page">Next</button></div><script src="/pager.js"></script></body></html>`,
+    );
+    world.set(at("/pager.js"), { body: script, headers: { "content-type": "text/javascript" } });
+    const read = await app.jobs.read(await app.jobs.resolve(at("/careers")));
+    expect(read).toMatchObject({ status: "ok", count: 12 });
+    expect(read.source.pagination).toBe("next_button");
+  }, 60_000);
+
   it("reports a human check instead of passing it", async () => {
     world.set(
       at("/check"),

@@ -2,7 +2,7 @@
 import { gunzipSync, gzipSync } from "node:zlib";
 import * as cheerio from "cheerio";
 import { findWall } from "./access.js";
-import type { Browser } from "./browser.js";
+import type { Browser, Presses } from "./browser.js";
 import type { Config } from "./config.js";
 import type { Db } from "./db.js";
 import { CrawlError } from "./errors.js";
@@ -26,6 +26,8 @@ export type LoadOptions = {
   maxAgeMs?: number;
   /** Press "load more" up to this many times in the browser. */
   loadMore?: number;
+  /** Open up to this many further pages with the list's "next" button. */
+  nextPages?: number;
 };
 
 type Row = {
@@ -58,11 +60,13 @@ export class Pages {
     const url = normalizeUrl(this.net.checkUrl(raw));
     const mode = this.config.BROWSER === "off" ? "never" : (options.render ?? "auto");
     const saved = this.db.prepare("SELECT * FROM pages WHERE url=?").get(url) as Row | undefined;
-    const usable = saved && (mode === "always" ? saved.via === "browser" : true);
+    const presses = { loadMore: options.loadMore ?? 0, nextPages: options.nextPages ?? 0 };
+    const pressed = presses.loadMore + presses.nextPages > 0;
+    const usable = saved && !pressed && (mode === "always" ? saved.via === "browser" : true);
     if (usable && Date.now() - saved.fetched_at < (options.maxAgeMs ?? RECENT))
       return fromRow(url, saved, false);
 
-    if (mode === "always") return this.render(url, options);
+    if (mode === "always") return this.render(url, presses);
     // Rendered pages have no validators, so only plain copies are revalidated.
     const plain = saved?.via === "http" ? saved : undefined;
     const got = await this.net.get(url, { etag: plain?.etag, modified: plain?.modified });
@@ -80,7 +84,7 @@ export class Pages {
     const html = isHtml(got.type, got.body);
     if (html && mode === "auto" && needsBrowser(got.body)) {
       try {
-        return await this.render(url, options);
+        return await this.render(url, presses);
       } catch (error) {
         // Without a browser the plain copy is still worth returning.
         if (!(error instanceof CrawlError) || error.code !== "not_configured") throw error;
@@ -100,8 +104,8 @@ export class Pages {
     });
   }
 
-  private async render(url: string, options: LoadOptions): Promise<Page> {
-    const shown = await this.browser.render(url, { loadMore: options.loadMore ?? 0 });
+  private async render(url: string, presses: Presses): Promise<Page> {
+    const shown = await this.browser.render(url, presses);
     failOnStatus(shown.status, shown.html, shown.url);
     failOnWall(shown.status, shown.html, shown.url);
     return this.save(url, {

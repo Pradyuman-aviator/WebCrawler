@@ -35,7 +35,9 @@ export function careerLinks(page: Page): Link[] {
     const words = link.text.length < 60 ? link.text : "";
     const points =
       (OPENINGS.test(words) ? 3 : CAREERS.test(words) ? 2 : 0) + (PATH.test(link.url) ? 2 : 0);
-    return near || /career|jobs/i.test(new URL(link.url).hostname) ? points : 0;
+    // Another site counts when it is named for jobs or the link says "open positions".
+    const meant = /career|jobs/i.test(new URL(link.url).hostname) || OPENINGS.test(words);
+    return near || meant ? points : 0;
   };
   return linksOf(page.body, page.finalUrl)
     .filter((link) => link.url !== page.finalUrl && !/\/(blog|news|press|legal)\//i.test(link.url))

@@ -13,15 +13,28 @@ import { CrawlError, toCrawlError } from "./errors.js";
 import { bareHost, type Net, USER_AGENT } from "./net.js";
 
 export type Rendered = { html: string; url: string; status: number; ms: number };
+/** How often to press "load more", and how many further pages to open. */
+export type Presses = { loadMore: number; nextPages: number };
+/** Stands between the pages of a list that has a "next" button and no links. */
+export const PAGE_BREAK = "<!--next page-->";
 export interface Browser {
-  /** Presses "load more" up to `loadMore` times before reading the page. */
-  render(url: string, options: { loadMore: number }): Promise<Rendered>;
+  render(url: string, options: Presses): Promise<Rendered>;
   close(): Promise<void>;
 }
 
 const NOT_NEEDED = new Set(["image", "media", "font"]);
 const MORE =
   /^\s*(?:load|show|view|see)\s+(?:\d+\s+)?more\b|^\s*more (?:jobs|results|openings|roles)\b/i;
+
+/** Only with paging words around it: a picture slider has a "next" button too. */
+export const NEXT_BUTTON = ["button", "[role=button]", "a:not([href])"]
+  .flatMap((tag) => [
+    `${tag}[aria-label="Next page" i]`,
+    `[class*=pagin i] ${tag}[class*=next i]`,
+    `[class*=pagin i] ${tag}[aria-label^=next i]`,
+  ])
+  .map((selector) => `${selector}:not([disabled]):not([aria-disabled=true])`)
+  .join(",");
 
 const newPool = (launchOptions: LaunchOptions) =>
   new BrowserPool({
@@ -40,7 +53,7 @@ export class LocalBrowser implements Browser {
     private readonly config: Config,
   ) {}
 
-  async render(raw: string, options: { loadMore: number }): Promise<Rendered> {
+  async render(raw: string, options: Presses): Promise<Rendered> {
     const url = this.net.checkUrl(raw);
     await this.net.allow(url);
     const started = Date.now();
@@ -63,11 +76,14 @@ export class LocalBrowser implements Browser {
         });
       await settle(page);
       for (let i = 0; i < options.loadMore; i += 1) if (!(await pressMore(page))) break;
+      const parts = [await page.evaluate(serialize)];
+      while (parts.length <= options.nextPages && (await pressNext(page)))
+        parts.push(await page.evaluate(serialize));
       const at = this.net.checkUrl(page.url());
       // The browser follows redirects by itself, so the last stop is checked here.
       if (at.href !== url.href) await this.net.permit(at);
       return {
-        html: await page.evaluate(serialize),
+        html: parts.join(PAGE_BREAK),
         url: at.toString(),
         status: answer?.status() ?? 200,
         ms: Date.now() - started,
@@ -176,6 +192,17 @@ async function pressMore(page: Page): Promise<boolean> {
   }
   await settle(page);
   return (await page.evaluate(() => document.body.innerHTML.length)) > before;
+}
+
+/** Opens the next page of a list that has a button for it. */
+async function pressNext(page: Page): Promise<boolean> {
+  const before = await page.evaluate(() => document.body.textContent);
+  const button = page.locator(NEXT_BUTTON).last();
+  if (!(await button.isVisible().catch(() => false))) return false;
+  if (await button.evaluate((el) => el.closest("form") !== null)) return false;
+  await button.click({ timeout: 3000 }).catch(() => {});
+  await settle(page);
+  return (await page.evaluate(() => document.body.textContent)) !== before;
 }
 
 /** Forms do nothing. The routes block one that is sent another way. */
