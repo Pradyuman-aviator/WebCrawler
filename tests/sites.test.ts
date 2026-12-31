@@ -74,6 +74,15 @@ describe("job lists without a feed", () => {
     expect(new Set(result.jobs.map((job: { job_id: string }) => job.job_id)).size).toBe(3);
   });
 
+  it("reads roles that are buttons without links", async () => {
+    bench = await makeBench();
+    const roles = ["Backend Engineer", "Data Scientist", "Talent Partner"].map((role) => `<li><button><span class="role">${role}</span><span class="team">Some Team</span></button></li>`);
+    bench.world.set("https://acme.test/careers", `<html><body><h1>Careers</h1><p>${"We like to work together on useful things for people. ".repeat(6)}</p><ul>${roles.join("")}</ul></body></html>`);
+    const result = await bench.call("find_jobs", { company: "https://acme.test/careers" });
+    expect(result).toMatchObject({ total: 3 });
+    expect(result.message).toContain("do not build links");
+  });
+
   it("does not take staff or blog posts for openings", async () => {
     bench = await makeBench();
     const people = ["Senior Engineer", "Sales Manager", "Data Scientist"].map((role) => `<div><b>Some Person</b><p class="role">${role}</p></div>`);

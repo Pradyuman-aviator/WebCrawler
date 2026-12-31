@@ -110,6 +110,24 @@ describe("the local model", () => {
   });
 });
 
+describe("detect_duplicate", () => {
+  it("shows the model's quoted opinion on a doubtful pair, and drops an invented one", async () => {
+    const post = (city: string) => `<html><head><script type="application/ld+json">${JSON.stringify({
+      "@type": "JobPosting", title: "Backend Engineer", hiringOrganization: { name: "Acme" }, description: `<p>${words}</p>`, jobLocation: { address: { addressLocality: city } },
+    })}</script></head><body><h1>Backend Engineer</h1><p>${words}</p></body></html>`;
+    let quote = "Chennai";
+    bench = await makeBench({ model: new FakeModel(() => ({ same: false, quote_a: "Pune", quote_b: quote })) });
+    bench.world.set("https://acme.test/jobs/1", post("Pune"));
+    bench.world.set("https://acme.test/jobs/2", post("Chennai"));
+    const pair = { job: "https://acme.test/jobs/1", other: "https://acme.test/jobs/2" };
+    expect((await bench.call("detect_duplicate", pair)).matches).toMatchObject([{ result: "review", model_opinion: 'Different: "Pune" and "Chennai"' }]);
+    quote = "Mars";
+    const [match] = (await bench.call("detect_duplicate", pair)).matches;
+    expect(match.result).toBe("review");
+    expect(match.model_opinion).toBeUndefined();
+  });
+});
+
 describe("application forms", () => {
   it("lists questions, choices and required marks without sending anything", async () => {
     bench = await makeBench();

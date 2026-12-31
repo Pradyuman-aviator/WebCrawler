@@ -2,7 +2,10 @@
  * Compares two listings on the signals that identify an opening. Only strong
  * proof makes a pair "same". Doubtful pairs are grouped for a person to see.
  */
-import { companyKey, flat } from "../text.js";
+import { z } from "zod";
+import { isQuoted } from "../evidence.js";
+import type { Model } from "../model.js";
+import { clip, companyKey, flat } from "../text.js";
 import { canonicalUrl, readJobAddress } from "./address.js";
 import { readBatches } from "./facts.js";
 import { countriesIn, isRemote, matchesPlace } from "./places.js";
@@ -168,4 +171,25 @@ function placeMatch(a: string, b: string): "same" | "different" | "unknown" {
   if (matchesPlace(b, first) || matchesPlace(a, second))
     return countriesIn(first).size || first === second ? "same" : "unknown";
   return "different";
+}
+
+const Opinion = z.object({
+  same: z.boolean().nullable(),
+  quote_a: z.string().max(300),
+  quote_b: z.string().max(300),
+});
+/** A hint for a pair the rules leave open. It never merges anything. */
+export async function askSame(model: Model, a: Listed, b: Listed): Promise<string | null> {
+  const show = (job: Listed) =>
+    `${job.title}\n${job.company}\n${job.location}\n${(job.description ?? "").slice(0, 3500)}`;
+  const [one, two] = [show(a), show(b)];
+  const answer = await model.ask({
+    task: `Are posting A and posting B the same job opening? Different duties, team, level or city mean they are not. Answer "same" (true, false, or null when unsure) with the words that decide it, copied exactly from A as "quote_a" and from B as "quote_b".`,
+    page: `POSTING A\n${one}\n\nPOSTING B\n${two}`,
+    schema: Opinion,
+  });
+  if (!answer || answer.same === null) return null;
+  // An opinion without words from both postings is not worth showing.
+  if (!isQuoted(answer.quote_a, one) || !isQuoted(answer.quote_b, two)) return null;
+  return `${answer.same ? "Same" : "Different"}: "${clip(answer.quote_a, 120)}" and "${clip(answer.quote_b, 120)}"`;
 }

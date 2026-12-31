@@ -242,7 +242,7 @@ export function proposeRules(page: Page): Proposal[] {
   return options
     .map((rules) => {
       const jobs = applyRules(page, rules);
-      return { rules, jobs, score: rate(page, jobs) };
+      return { rules, jobs, score: rate(page, jobs, rules) };
     })
     .filter(({ score }) => score > 0)
     .sort((a, b) => b.score - a.score || vagueness(a.rules) - vagueness(b.rules));
@@ -257,7 +257,7 @@ const JOB_LINK =
 const LIST_PAGE =
   /open (?:positions?|roles?|jobs)|openings|vacancies|current (?:jobs|opportunities)|job (?:listings?|opportunities)/i;
 
-function rate(page: Page, jobs: RawJob[]): number {
+function rate(page: Page, jobs: RawJob[], rules: Rules): number {
   if (!jobs.length) return 0;
   const good = jobs.filter((item) => looksLikeTitle(item.title)).length / jobs.length;
   const linked = jobs.filter((item) => item.extra.linked !== false);
@@ -270,7 +270,16 @@ function rate(page: Page, jobs: RawJob[]): number {
   // Titles without links may be the staff, so the page must speak of openings.
   const text = visibleText(page.body);
   const asksToApply = (text.match(/\bapply\b/gi)?.length ?? 0) >= Math.min(jobs.length, 3);
-  return jobs.length >= 2 && LIST_PAGE.test(text) && asksToApply ? jobs.length * good * 0.5 : 0;
+  const speaks = LIST_PAGE.test(text) && asksToApply;
+  return jobs.length >= 2 && (speaks || areButtons(page, rules)) ? jobs.length * good * 0.5 : 0;
+}
+
+/** Role titles that are buttons on a careers page open a posting in place. */
+function areButtons(page: Page, rules: Rules): boolean {
+  if (rules.kind !== "html" || !/career|job/i.test(new URL(page.finalUrl).pathname)) return false;
+  const $ = domOf(page);
+  const titles = $(rules.title).toArray();
+  return titles.filter((el) => $(el).closest("button").length).length >= titles.length * 0.9;
 }
 
 /** Selectors for repeated elements whose own text passes `isTitle`. */

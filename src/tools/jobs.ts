@@ -3,7 +3,7 @@ import { z } from "zod";
 import { iso } from "../db.js";
 import type { Field } from "../evidence.js";
 import { findCareerPage as locate } from "../jobs/careers.js";
-import { compare } from "../jobs/duplicates.js";
+import { askSame, compare } from "../jobs/duplicates.js";
 import { checkEligibility as judge } from "../jobs/eligibility.js";
 import { findQuestions } from "../jobs/questions.js";
 import { summary } from "../jobs/requirements.js";
@@ -395,6 +395,10 @@ export const detectDuplicate = tool({
           .describe("'review' means a person should look."),
         score: z.number(),
         reasons: z.array(z.string()),
+        model_opinion: z
+          .string()
+          .optional()
+          .describe("What the local model thinks. It is a hint; the result stays 'review'."),
         job_id: z.string(),
         title: z.string(),
         company: z.string(),
@@ -423,22 +427,36 @@ export const detectDuplicate = tool({
       requisition: job.requisition,
       description,
     });
-    const matches = others
+    const found = others
       .filter(({ job }) => input.other || job.id !== mine.job.id)
-      .map((other) => ({ other: other.job, ...compare(shape(mine), shape(other)) }))
+      .map((other) => ({
+        other: other.job,
+        text: other.description,
+        ...compare(shape(mine), shape(other)),
+      }))
       .filter(({ result }) => input.other || result !== "different")
       .sort((a, b) => b.score - a.score)
-      .slice(0, 10)
-      .map(({ other, result, score, reasons }) => ({
-        result,
-        score,
-        reasons,
-        job_id: other.id,
-        title: clip(other.title, 120),
-        company: other.company,
-        location: clip(other.location, 100),
-        url: other.url,
-      }));
+      .slice(0, 10);
+    const opinions = new Map<string, string>();
+    for (const { other, text } of found.filter(({ result }) => result === "review").slice(0, 3)) {
+      const opinion = await askSame(
+        app.model,
+        shape(mine),
+        shape({ job: other, description: text }),
+      );
+      if (opinion) opinions.set(other.id, opinion);
+    }
+    const matches = found.map(({ other, result, score, reasons }) => ({
+      result,
+      score,
+      reasons,
+      ...(opinions.has(other.id) ? { model_opinion: opinions.get(other.id)! } : {}),
+      job_id: other.id,
+      title: clip(other.title, 120),
+      company: other.company,
+      location: clip(other.location, 100),
+      url: other.url,
+    }));
     const doubtful = matches.some(({ result }) => result === "review");
     return {
       status: "ok" as const,
