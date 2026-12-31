@@ -49,18 +49,30 @@ export class Jobs {
       const url = this.net.checkUrl(/^https?:/i.test(wanted) ? wanted : `https://${wanted}`);
       return this.sourceAt(url.toString(), null, "address");
     }
-    const known = this.store.sourcesOf(wanted)[0];
+    const known = await this.knownSource(wanted);
     if (known) return known;
-    const key = companyKey(wanted);
+    throw new CrawlError(
+      "not_found",
+      `No careers source is known for "${wanted}".`,
+      `Call find_career_page with company "${wanted}", then call find_jobs with the address it returns.`,
+    );
+  }
+
+  /** A saved source, a known employer, or a job board with the company's name. */
+  async knownSource(company: string): Promise<Source | null> {
+    const saved = this.store.sourcesOf(company)[0];
+    if (saved) return saved;
+    const key = companyKey(company);
     const listed = employers.find(
       ([, token, name]) =>
         companyKey(name ?? prettify(token!)) === key || companyKey(token!) === key,
     );
-    if (listed) {
-      const [kind, token, name] = listed as [BoardKind, string, string?];
-      return this.addBoard(kind, token, name ?? prettify(token), "known employer");
-    }
-    return this.guess(wanted);
+    if (!listed) return this.guess(company);
+    const [kind, token, name] = listed as [BoardKind, string, string?];
+    return this.addBoard(kind, token, name ?? prettify(token), "known employer");
+  }
+  boardAddress(board: { kind: BoardKind; token: string }): string {
+    return boardUrl(board.kind, board.token);
   }
 
   sourceAt(url: string, company: string | null, via: string): Source {
@@ -88,7 +100,7 @@ export class Jobs {
   }
 
   /** Tries the company's name as a board name on the open job-board feeds. */
-  private async guess(company: string): Promise<Source> {
+  private async guess(company: string): Promise<Source | null> {
     const names = [
       companyKey(company),
       company
@@ -106,11 +118,7 @@ export class Jobs {
           if (toCrawlError(error).code === "rate_limited") break;
         }
       }
-    throw new CrawlError(
-      "not_found",
-      `No careers source is known for "${company}".`,
-      `Call find_career_page with company "${company}", then call find_jobs with the address it returns.`,
-    );
+    return null;
   }
 
   /** Reads one source and records what happened, whatever happened. */
@@ -376,17 +384,23 @@ export class Jobs {
       .map(({ job }) => job);
   }
 
+  /** The saved job for an id or address. An unknown id is an error. */
+  lookup(input: string): Job | undefined {
+    const wanted = input.trim();
+    if (!/^job_/.test(wanted)) return this.store.jobAt(this.net.checkUrl(wanted).toString());
+    const job = this.store.job(wanted);
+    if (job) return job;
+    throw new CrawlError(
+      "not_found",
+      `There is no saved job ${wanted}.`,
+      "Call find_jobs to get current job ids.",
+    );
+  }
+
   /** Every known field of one posting, each with its proof. */
   async extract(input: string): Promise<Extracted> {
-    const saved = /^job_[0-9a-f]+$/.test(input.trim()) ? this.store.job(input.trim()) : undefined;
-    if (!saved && /^job_/.test(input.trim()))
-      throw new CrawlError(
-        "not_found",
-        `There is no saved job ${input}.`,
-        "Call find_jobs to get current job ids.",
-      );
-    const url = saved?.url ?? this.net.checkUrl(input).toString();
-    const known = saved ?? this.store.jobAt(url);
+    const known = this.lookup(input);
+    const url = known?.url ?? this.net.checkUrl(input).toString();
     const board = this.boardOf(known, url);
     if (board) {
       const one = await feedFor(board.kind).one(this.net, board.token, board);
@@ -405,7 +419,7 @@ export class Jobs {
     return this.fromPage(page, known ?? null);
   }
 
-  private boardOf(job: Job | undefined, url: string) {
+  boardOf(job: Job | undefined, url: string) {
     const named = job?.key.match(/^(greenhouse|lever|ashby|workday):(.+):([^:]+)$/);
     if (named)
       return { kind: named[1] as BoardKind, token: named[2]!, jobId: named[3]!, url: job!.url };

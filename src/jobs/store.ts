@@ -123,6 +123,12 @@ export class Store {
       .get(address.key, url, address.url, url, address.url) as Job | undefined;
   }
 
+  setState(id: string, state: "open" | "closed"): void {
+    this.db
+      .prepare("UPDATE jobs SET state=?, missed=0, closed_at=? WHERE id=? AND state<>?")
+      .run(state, state === "closed" ? Date.now() : null, id, state);
+  }
+
   keyOf(raw: RawJob, source: Pick<Source, "kind" | "token"> | null): string {
     if (source && source.kind !== "site" && source.kind !== "rss" && raw.jobId)
       return `${source.kind}:${source.token}:${raw.jobId}`;

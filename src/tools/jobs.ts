@@ -2,7 +2,9 @@
 import { z } from "zod";
 import { iso } from "../db.js";
 import type { Field } from "../evidence.js";
+import { findCareerPage as locate } from "../jobs/careers.js";
 import type { SourceRead } from "../jobs/service.js";
+import { checkJob } from "../jobs/status.js";
 import { day, type Job } from "../jobs/store.js";
 import { clip } from "../text.js";
 import { envelope, fitRows, fitText, nextOffset, offset, tool } from "./tool.js";
@@ -193,6 +195,69 @@ export const extractJob = tool({
       source_url: found.fields.title!.source_url,
       checked_at: found.fields.title!.at,
       read_with: found.strategy,
+    };
+  },
+});
+
+export const findCareerPage = tool({
+  name: "find_career_page",
+  core: true,
+  description:
+    "Find the official page where one company lists its jobs. Use it when find_jobs does not know the company. Pass the address it returns to find_jobs.",
+  input: z.object({
+    company: z.string().optional().describe("Company name."),
+    website: z.string().optional().describe("The company's website, if you know it."),
+  }),
+  output: z.object({
+    ...envelope,
+    company: z.string(),
+    careers_url: z.string(),
+    confidence: z.enum(["verified", "likely", "guess"]),
+    evidence: z.string().describe("Why this page belongs to the company."),
+  }),
+  readOnly: true,
+  async run(app, input) {
+    const found = await locate(app, input);
+    return {
+      status: "ok" as const,
+      company: found.company,
+      careers_url: found.url,
+      confidence: found.confidence,
+      evidence: clip(found.evidence, 400),
+      next: "Call find_jobs with company set to careers_url.",
+    };
+  },
+});
+
+export const checkJobStatus = tool({
+  name: "check_job_status",
+  core: true,
+  description:
+    "Check whether one job is still open for applications. Use it before applying, with a job_id or the posting's address.",
+  input: z.object({ job: z.string().describe("A job_id, or the posting's web address.") }),
+  output: z.object({
+    ...envelope,
+    state: z.enum(["open", "closed", "unknown"]),
+    evidence: z.string(),
+    title: z.string().nullable(),
+    company: z.string().nullable(),
+    deadline: z.string().nullable(),
+    url: z.string(),
+    checked_at: z.string(),
+  }),
+  readOnly: true,
+  async run(app, input) {
+    const found = await checkJob(app, input.job);
+    return {
+      status: found.state === "unknown" ? ("unknown" as const) : ("ok" as const),
+      state: found.state,
+      evidence: clip(found.evidence, 400),
+      title: found.job?.title ?? null,
+      company: found.job?.company ?? null,
+      deadline: day(found.deadline),
+      url: found.url,
+      checked_at: iso(Date.now()),
+      ...(found.state === "unknown" ? { next: "Ask the user to open the page and look." } : {}),
     };
   },
 });

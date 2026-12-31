@@ -3,8 +3,9 @@ import { z } from "zod";
 import { linksOf, readContent } from "../content.js";
 import { iso } from "../db.js";
 import { CrawlError } from "../errors.js";
+import { searchWeb as search } from "../search.js";
 import { clip } from "../text.js";
-import { envelope, fitText, nextOffset, offset, tool } from "./tool.js";
+import { envelope, fitRows, fitText, nextOffset, offset, tool } from "./tool.js";
 
 const url = z.string().describe("Full web address, starting with https://");
 
@@ -58,5 +59,34 @@ export const scrape = tool({
       fetched_at: iso(page.fetchedAt),
       read_with: page.via,
     };
+  },
+});
+
+export const searchWeb = tool({
+  name: "search_web",
+  core: true,
+  description:
+    "Search the web and get page titles, addresses and short snippets. Use it when you do not have a URL yet. Read a result with scrape.",
+  input: z.object({
+    query: z.string().min(1).describe("What to look for, in a few words."),
+    limit: z.int().min(1).max(20).default(8),
+    page: z.int().min(1).default(1),
+  }),
+  output: z.object({
+    ...envelope,
+    results: z.array(z.object({ title: z.string(), url: z.string(), snippet: z.string() })),
+  }),
+  readOnly: true,
+  async run(app, input) {
+    const hits = (await search(app.config, input.query, input.page)).slice(0, input.limit);
+    const { rows } = fitRows(hits, 0, input.limit, app.config.MAX_RESULT_CHARS - 500);
+    return rows.length
+      ? { status: "ok" as const, next: "Call scrape with the best url.", results: rows }
+      : {
+          status: "empty" as const,
+          message: "The search engine returned nothing.",
+          next: "Use fewer or different words.",
+          results: [],
+        };
   },
 });
