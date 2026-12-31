@@ -3,7 +3,7 @@ import { z } from "zod";
 import { iso } from "../db.js";
 import type { Field } from "../evidence.js";
 import { findCareerPage as locate } from "../jobs/careers.js";
-import type { SourceRead } from "../jobs/service.js";
+import { NO_LINKS, type SourceRead } from "../jobs/service.js";
 import { checkJob } from "../jobs/status.js";
 import { day, type Job } from "../jobs/store.js";
 import { clip } from "../text.js";
@@ -51,7 +51,7 @@ export const findJobs = tool({
     "Find open jobs. Give a company name or its careers page address, or leave company out to search every saved company. Returns job_id values for extract_job.",
   input: z.object({
     company: z.string().optional().describe("Company name or careers page address."),
-    query: z.string().optional().describe("Role or skill, such as 'backend engineer'."),
+    query: z.string().optional().describe("Role or skill. Commas mean 'or': 'software, data'."),
     location: z.string().optional().describe("City, country, or 'remote'."),
     level: z.enum(["any", "intern", "entry", "senior"]).default("any"),
     posted_within_days: z.int().min(1).optional(),
@@ -87,15 +87,25 @@ export const findJobs = tool({
       ...(page.next_offset ? { next_offset: page.next_offset } : {}),
       sources: (input.company ? reads : bad).slice(0, 5).map(toSourceRow),
     };
-    if (found.length)
+    if (found.length) {
+      const shown = found.slice(input.offset, input.offset + page.rows.length);
+      const notes = [
+        ...(bad.length
+          ? [
+              bad.length === 1
+                ? bad[0]!.message
+                : `${bad.length} of ${reads.length} sources could not be read fully.`,
+            ]
+          : []),
+        ...(shown.some((job) => job.extra.includes('"linked":false')) ? [NO_LINKS] : []),
+      ];
       return {
         status: bad.length ? ("partial" as const) : ("ok" as const),
-        ...(bad.length
-          ? { message: `${bad.length} of ${reads.length} sources could not be read fully.` }
-          : {}),
-        next: "Call extract_job with a job_id for details.",
+        ...(notes.length ? { message: [...new Set(notes)].join(" ") } : {}),
+        next: "Call extract_job with a job_id for details. Use only the links given here.",
         ...common,
       };
+    }
     const [first] = bad;
     if (first && input.company)
       return {
@@ -182,6 +192,12 @@ export const extractJob = tool({
     const text = fitText(found.description, input.offset, full ? 100_000 : Math.max(room, 800));
     return {
       status: "ok" as const,
+      ...(found.strategy === "list"
+        ? {
+            message: "This job has no page of its own. Only the list names it.",
+            next: "Give the user the list page in url. Do not build a link.",
+          }
+        : {}),
       ...(text.next_offset
         ? { next: `Call extract_job again with offset ${text.next_offset} for more of the text.` }
         : {}),

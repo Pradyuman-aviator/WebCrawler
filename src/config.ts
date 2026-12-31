@@ -35,6 +35,8 @@ const Env = z.object({
   MODEL: z.string().default("qwen3.5:4b"),
   MODEL_URL: z.url().default("http://127.0.0.1:11434"),
   MODEL_ENABLED: flag("1"),
+  /** Keep it equal to other users of the model, or Ollama reloads it each time. */
+  MODEL_CONTEXT: z.coerce.number().int().default(12_288),
   MODEL_TIMEOUT_MS: z.coerce.number().int().default(90_000),
   /** Your own SearXNG. search_web says so when this is empty. */
   SEARXNG_URL: z.string().default(""),

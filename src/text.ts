@@ -1,8 +1,12 @@
 /** Small text helpers. Page text is untrusted data and is never executed. */
 import * as cheerio from "cheerio";
 
-const BLOCK =
-  /<\/?(p|div|br|ul|ol|dl|dt|dd|h[1-6]|tr|table|section|article|header|footer|form|label|option|td|th|blockquote|pre)\b[^>]*>/gi;
+const BLOCK = new Set(
+  "address article aside blockquote br dd div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hr label li main nav ol option p pre section table td th tr ul".split(
+    " ",
+  ),
+);
+const SKIP = new Set(["script", "style", "noscript", "template"]);
 
 export function decodeEntities(value: string): string {
   if (!/&[#a-z]/i.test(value)) return value;
@@ -19,17 +23,24 @@ export function decodeEntities(value: string): string {
 export function htmlToText(html: string): string {
   // Some boards return HTML that is itself entity-encoded.
   const encoded = !/<[a-z]/i.test(html) && /&lt;\/?[a-z]/i.test(html);
-  const source = encoded ? decodeEntities(html) : html;
-  return tidy(
-    decodeEntities(
-      source
-        .replace(/<!--[\s\S]*?-->/g, " ")
-        .replace(/<(script|style|noscript|template)\b[\s\S]*?<\/\1>/gi, " ")
-        .replace(/<li\b[^>]*>/gi, "\n- ")
-        .replace(BLOCK, "\n")
-        .replace(/<[^>]+>/g, " "),
-    ),
-  );
+  const $ = cheerio.load(encoded ? decodeEntities(html) : html, null, false);
+  const out: string[] = [];
+  const walk = (nodes: ReturnType<typeof $.root>[0]["children"]) => {
+    for (const node of nodes) {
+      if (node.type === "text") out.push(node.data);
+      else if (node.type === "tag" && !SKIP.has(node.name)) {
+        const block = BLOCK.has(node.name);
+        if (block) out.push(node.name === "li" ? "\n- " : "\n");
+        // Elements side by side are separate words even without a space.
+        else if (out.length) out.push(" ");
+        walk(node.children);
+        if (block) out.push("\n");
+        else out.push(" ");
+      }
+    }
+  };
+  walk($.root()[0]!.children);
+  return tidy(out.join("").replace(/\n- \s*\n\s*/g, "\n- ")).replace(/ ([.,;:!?)])(?=\s|$)/g, "$1");
 }
 
 export const tidy = (text: string) =>

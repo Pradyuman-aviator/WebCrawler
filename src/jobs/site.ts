@@ -34,19 +34,26 @@ export function findBoard(page: Page): BoardLink | null {
     return { kind, token, evidence: inline[0] };
   }
   const counts = new Map<string, BoardLink & { count: number }>();
-  for (const link of linksOf(page.body, page.finalUrl)) {
-    const board = boardIn(link.url, page.finalUrl);
+  // Addresses in the page's own data count too: many lists only link to a
+  // local copy of the posting and keep the board's address for "Apply".
+  const written = [...page.body.matchAll(BOARD_URL)].map((match) => match[0]);
+  const links = new Set([...linksOf(page.body, page.finalUrl).map((link) => link.url), ...written]);
+  for (const link of links) {
+    const board = boardIn(link, page.finalUrl);
     if (!board) continue;
     const key = `${board.kind}:${board.token}`;
     const known = counts.get(key);
     // A link to the whole board says more than a link to one posting.
-    const weight = readJobAddress(link.url).jobId ? 1 : 2;
+    const weight = readJobAddress(link).jobId ? 1 : 2;
     if (known) known.count += weight;
-    else counts.set(key, { ...board, evidence: link.url, count: weight });
+    else counts.set(key, { ...board, evidence: link, count: weight });
   }
   const best = [...counts.values()].sort((a, b) => b.count - a.count)[0];
   return best && best.count >= 2 ? best : null;
 }
+
+const BOARD_URL =
+  /https:\/\/(?:jobs\.ashbyhq\.com|jobs(?:\.eu)?\.lever\.co|(?:job-)?boards(?:\.eu)?\.greenhouse\.io|[\w-]+\.wd\d+\.myworkdayjobs\.com)\/[\w%./-]+/g;
 
 function boardIn(address: string, base: string) {
   try {

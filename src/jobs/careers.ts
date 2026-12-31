@@ -1,11 +1,11 @@
 /** Finds the page where an employer lists its openings. */
 import * as cheerio from "cheerio";
 import type { App } from "../app.js";
-import { type Link, linksOf } from "../content.js";
+import { type Link, linksOf, visibleText } from "../content.js";
 import { CrawlError, toCrawlError } from "../errors.js";
 import type { Page } from "../pages.js";
 import { canSearch, searchWeb } from "../search.js";
-import { companyKey, flat, oneLine } from "../text.js";
+import { companyKey, flat } from "../text.js";
 import { readJobAddress } from "./address.js";
 import { findBoard } from "./site.js";
 import type { Source } from "./store.js";
@@ -194,10 +194,13 @@ function guesses(company: string): string[] {
     : [];
 }
 
+/** The page must use the name in its text, not only in its address. */
 function names(page: Page, company: string): boolean {
   const $ = cheerio.load(page.body);
-  const title = oneLine(
-    `${$("title").first().text()} ${$('meta[property="og:site_name"]').attr("content") ?? ""}`,
-  );
-  return companyKey(title).includes(companyKey(company)) || flat(title).includes(flat(company));
+  const text = flat(
+    `${$("title").first().text()} ${visibleText(page.body).slice(0, 20_000)}`,
+  ).replace(/\S+\.(?:com|io|ai|in|co)\b/g, " ");
+  return new RegExp(
+    `(?<![a-z0-9])${flat(company).replace(/[^a-z0-9]+/g, "[^a-z0-9]*")}(?![a-z0-9])`,
+  ).test(text);
 }

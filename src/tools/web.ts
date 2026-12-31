@@ -3,6 +3,7 @@ import { z } from "zod";
 import { linksOf, readContent } from "../content.js";
 import { iso } from "../db.js";
 import { CrawlError } from "../errors.js";
+import { proposeRules } from "../jobs/rules.js";
 import { searchWeb as search } from "../search.js";
 import { clip } from "../text.js";
 import { envelope, fitRows, fitText, nextOffset, offset, tool } from "./tool.js";
@@ -46,6 +47,12 @@ export const scrape = tool({
           .slice(0, 60)
           .map((link) => ({ text: clip(link.text, 80), url: link.url }))
       : undefined;
+    const listed = input.offset ? 0 : (proposeRules(page)[0]?.jobs.length ?? 0);
+    const next = [
+      listed >= 3 &&
+        `This page lists ${listed} jobs. Call find_jobs with company set to this url for exact links; do not build links yourself.`,
+      part.next_offset && `Call scrape again with offset ${part.next_offset} to read on.`,
+    ].filter(Boolean);
     return {
       status: "ok" as const,
       url: page.finalUrl,
@@ -53,9 +60,7 @@ export const scrape = tool({
       ...part,
       total_chars: content.markdown.length,
       ...(links ? { links } : {}),
-      ...(part.next_offset
-        ? { next: `Call scrape again with offset ${part.next_offset} to read on.` }
-        : {}),
+      ...(next.length ? { next: next.join(" ") } : {}),
       fetched_at: iso(page.fetchedAt),
       read_with: page.via,
     };

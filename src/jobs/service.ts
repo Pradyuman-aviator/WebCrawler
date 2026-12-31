@@ -4,15 +4,19 @@ import { readContent, visibleText } from "../content.js";
 import { type Db, idFor, iso } from "../db.js";
 import { CrawlError, toCrawlError } from "../errors.js";
 import { type Field, field, type Origin, unknown } from "../evidence.js";
+import type { Model } from "../model.js";
 import type { Net } from "../net.js";
 import type { Page, Pages } from "../pages.js";
 import { cleanCompany, companyKey, oneLine, prettify } from "../text.js";
 import { boardUrl, canonicalUrl, readJobAddress } from "./address.js";
+import { careerLinks } from "./careers.js";
 import employers from "./employers.json" with { type: "json" };
 import { readFacts } from "./facts.js";
 import { feedFor, isBoard } from "./feeds.js";
 import { matchesPlace } from "./places.js";
 import { readPostings } from "./posting.js";
+import { Profiles } from "./profiles.js";
+import { applyRules, hasMoreButton, nextPage, statedTotal } from "./rules.js";
 import { findBoard, saysNoneOpen } from "./site.js";
 import { type Diff, type Job, type Source, Store } from "./store.js";
 import { matchScore, readLevel } from "./titles.js";
@@ -29,17 +33,23 @@ export type SourceRead = {
   strategy: string | null;
   diff: Diff;
 };
+const MAX_PAGES = 20;
+export const NO_LINKS =
+  "Jobs are listed, but the page gives no link for some of them. Their url is the list page; do not build links yourself.";
 const FRESH = 30 * 60_000;
 const NO_DIFF: Diff = { added: [], changed: [], closed: [], unchanged: 0 };
 
 export class Jobs {
   readonly store: Store;
+  readonly profiles: Profiles;
   constructor(
     db: Db,
     private readonly net: Net,
     private readonly pages: Pages,
+    model: Model,
   ) {
     this.store = new Store(db);
+    this.profiles = new Profiles(this.store, model);
   }
 
   /** Turns "Stripe" or a careers address into the source that lists its jobs. */
@@ -136,6 +146,7 @@ export class Jobs {
           }
         : await this.readSite(source);
       current = found.source ?? source;
+      const note = "note" in found ? found.note : null;
       result = this.judge(
         current,
         found.listing,
@@ -143,6 +154,7 @@ export class Jobs {
         found.none,
         Boolean(options.query),
       );
+      if (note) result.message += ` ${note}`;
     } catch (error) {
       const known = toCrawlError(error);
       result = {
@@ -165,24 +177,11 @@ export class Jobs {
     strategy: string;
     none: string | null;
     source?: Source;
+    note?: string | null;
   }> {
     const page = await this.pages.load(source.url, { maxAgeMs: 60_000 });
     const board = findBoard(page);
-    if (board) {
-      const listing = await feedFor(board.kind).list(this.net, board.token, { max: 1000 });
-      const target = this.addBoard(
-        board.kind,
-        board.token,
-        listing.company ?? source.company,
-        source.url,
-      );
-      return {
-        listing,
-        strategy: `api:${board.kind}`,
-        none: "The employer's feed lists no jobs.",
-        source: target,
-      };
-    }
+    if (board) return this.readBoard(source, board);
     const postings = readPostings(page.body, page.finalUrl);
     if (postings.length)
       return {
@@ -196,18 +195,90 @@ export class Jobs {
         strategy: "json_ld",
         none: null,
       };
-    const none = saysNoneOpen(visibleText(page.body));
+    const read = await this.readLearned(source, page);
+    if (read) return read;
+    const text = visibleText(page.body);
+    const none = saysNoneOpen(text);
     if (none)
       return {
         listing: { url: page.finalUrl, company: null, jobs: [], complete: true, total: 0 },
         strategy: "page",
         none: `The page says: "${none}".`,
       };
+    // The list may be one click away, on this site or on a job board.
+    for (const link of careerLinks(page).slice(0, 2)) {
+      const linked = readJobAddress(link.url).board;
+      if (linked) return this.readBoard(source, linked);
+      const next = await this.pages.load(link.url, { maxAgeMs: 60_000 }).catch(() => null);
+      if (!next || next.finalUrl === page.finalUrl) continue;
+      const found = findBoard(next);
+      if (found) return this.readBoard(source, found);
+      const target = this.sourceAt(next.finalUrl, source.company, source.url);
+      const inner = await this.readLearned(target, next);
+      if (inner) return { ...inner, source: target };
+    }
     throw new CrawlError(
       "unreadable",
       "The page loaded, but no job list was recognised on it.",
-      "Do not report this as no jobs. Try the page that lists the openings, or scrape it.",
+      "Do not report this as no jobs and do not make up job links. Ask the user to open the page.",
     );
+  }
+
+  private async readBoard(source: Source, board: { kind: BoardKind; token: string }) {
+    const listing = await feedFor(board.kind).list(this.net, board.token, { max: 1000 });
+    return {
+      listing,
+      strategy: `api:${board.kind}`,
+      none: "The employer's feed lists no jobs.",
+      source: this.addBoard(board.kind, board.token, listing.company ?? source.company, source.url),
+    };
+  }
+
+  /** Learned rules over every page of the list. */
+  private async readLearned(source: Source, first: Page) {
+    let page = first;
+    if (hasMoreButton(page.body) || source.pagination === "load_more") {
+      const more = await this.pages
+        .load(page.finalUrl, { render: "always", loadMore: 15, maxAgeMs: 60_000 })
+        .catch(() => null);
+      if (more) page = more;
+    }
+    const read = await this.profiles.read(source, page);
+    if (!read) return null;
+    const jobs = new Map(read.jobs.map((job) => [`${job.url}|${job.jobId}`, job]));
+    let pagination = page.via === "browser" && page !== first ? "load_more" : "one_page";
+    let cut = false;
+    for (let i = 1, next = nextPage(page); next; next = nextPage(page), i += 1) {
+      if (i >= MAX_PAGES) {
+        cut = true;
+        break;
+      }
+      pagination = "next_link";
+      page = await this.pages.load(next, { maxAgeMs: 60_000 });
+      const before = jobs.size;
+      for (const job of applyRules(page, read.profile.rules))
+        jobs.set(`${job.url}|${job.jobId}`, job);
+      if (jobs.size === before) break;
+    }
+    this.store.patchSource(source.id, { pagination });
+    const stated = statedTotal(visibleText(first.body));
+    const short = stated !== null && stated > jobs.size;
+    const list = [...jobs.values()];
+    return {
+      listing: {
+        url: first.finalUrl,
+        company: null,
+        jobs: list,
+        complete: !cut && !short,
+        total: short ? stated : null,
+      },
+      strategy: `learned:${read.profile.rules.kind}`,
+      none: null,
+      note:
+        [read.note, list.some((job) => job.extra.linked === false) ? NO_LINKS : null]
+          .filter(Boolean)
+          .join(" ") || null,
+    };
   }
 
   /** An empty or shrunken list is only believed when there is a reason to. */
@@ -320,7 +391,13 @@ export class Jobs {
         diff: NO_DIFF,
       };
     }
-    return this.read(source, big ? { query, max: 200 } : { max: 1000 });
+    if (!big) return this.read(source, { max: 1000 });
+    let worst: SourceRead | null = null;
+    for (const term of splitTerms(query).slice(0, 4)) {
+      const read = await this.read(source, { query: term, max: 200 });
+      if (!worst || worst.status === "ok") worst = read;
+    }
+    return worst ?? this.read(source, { max: 200 });
   }
 
   /** Saved companies: watched ones are read again when they are due. */
@@ -366,7 +443,7 @@ export class Jobs {
       )
       .all(iso(Date.now()), ...(filter.sources ?? [])) as Job[];
     return rows
-      .map((job) => ({ job, score: matchScore(filter.query ?? "", job.title, job.description) }))
+      .map((job) => ({ job, score: matchAny(filter.query, job) }))
       .filter(({ job, score }) => {
         if (score <= 0) return false;
         const workplace = (JSON.parse(job.extra) as RawJob["extra"]).workplace ?? "";
@@ -415,8 +492,22 @@ export class Jobs {
         page: null,
       });
     }
+    if (known && (JSON.parse(known.extra) as RawJob["extra"]).linked === false)
+      return this.fromList(known);
     const page = await this.pages.load(url);
     return this.fromPage(page, known ?? null);
+  }
+
+  /** A job without a page of its own: only what the list says is known. */
+  private fromList(job: Job): Extracted {
+    const origin = { url: job.url, at: job.last_seen_at, method: "rule" as const };
+    const text = `${job.title}\n${job.location}`;
+    const fields: Record<string, Field> = {
+      title: field({ ...origin, text }, job.title, job.title, "stated"),
+      location: field({ ...origin, text }, job.location, job.location, "stated"),
+    };
+    for (const name of EXPECTED) fields[name] = unknown(origin);
+    return { job, fields, description: job.description ?? "", questions: null, strategy: "list" };
   }
 
   boardOf(job: Job | undefined, url: string) {
@@ -550,6 +641,19 @@ export class Jobs {
     return { job, fields, description, questions: context.questions, strategy: context.strategy };
   }
 }
+
+/** "software, data, AI" means any of the three. */
+export const splitTerms = (query: string | undefined): string[] =>
+  (query ?? "")
+    .split(/[,;|]|\bor\b/i)
+    .map((term) => term.trim())
+    .filter(Boolean);
+const matchAny = (query: string | undefined, job: Job): number => {
+  const terms = splitTerms(query);
+  return terms.length
+    ? Math.max(...terms.map((term) => matchScore(term, job.title, job.description)))
+    : 1;
+};
 
 /** Always reported, so a missing one is visible as unknown. */
 const EXPECTED = [

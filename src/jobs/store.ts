@@ -132,6 +132,8 @@ export class Store {
   keyOf(raw: RawJob, source: Pick<Source, "kind" | "token"> | null): string {
     if (source && source.kind !== "site" && source.kind !== "rss" && raw.jobId)
       return `${source.kind}:${source.token}:${raw.jobId}`;
+    if (raw.extra.linked === false && raw.jobId)
+      return `list:${canonicalUrl(raw.url)}:${raw.jobId}`;
     return readJobAddress(raw.url).key;
   }
 

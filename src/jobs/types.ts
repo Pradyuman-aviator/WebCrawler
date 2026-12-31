@@ -17,7 +17,14 @@ export type RawJob = {
   requisition: string | null;
   /** Changes when the employer edits the posting. */
   updatedToken: string | null;
-  extra: { employmentType?: string; workplace?: string; department?: string; salary?: string };
+  extra: {
+    employmentType?: string;
+    workplace?: string;
+    department?: string;
+    salary?: string;
+    /** False when the list gives no address for this job, so `url` is the list. */
+    linked?: false;
+  };
 };
 export type Question = { label: string; required: boolean; type: string; options?: string[] };
 export type Listing = {
