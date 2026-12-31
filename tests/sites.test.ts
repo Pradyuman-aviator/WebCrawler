@@ -227,6 +227,17 @@ describe("lists that a script fills", () => {
     expect(await read()).toMatchObject({ status: "failed" });
   });
 
+  it("says that a SmartRecruiters list cannot be read, even when it looks empty", async () => {
+    bench = await makeBench();
+    const url = "https://careers.smartrecruiters.com/Acme";
+    bench.world.set(url, "<html><body><h1>Acme</h1><p>No jobs found</p></body></html>");
+    expect(await bench.call("find_jobs", { company: url })).toMatchObject({
+      status: "failed",
+      message: expect.stringContaining("SmartRecruiters"),
+      jobs: [],
+    });
+  });
+
   it("tries the browser before it asks the model", async () => {
     const model = new FakeModel(() => ({ group: 1 }));
     bench = await makeBench({ model, browser: shows(listPage(someJobs(6))) });

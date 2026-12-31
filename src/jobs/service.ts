@@ -209,6 +209,12 @@ export class Jobs {
 
   /** Plain HTML first, then a browser, and the model only for what is left. */
   private async readSite(source: Source): Promise<SiteRead> {
+    // Its lists come from an address robots.txt closes, so its pages look empty.
+    if (/(^|\.)smartrecruiters\.com$/.test(new URL(source.url).hostname))
+      throw new CrawlError(
+        "robots_disallowed",
+        "SmartRecruiters does not let programs read its job lists.",
+      );
     let page = await this.settled(await this.pages.load(source.url, { maxAgeMs: 60_000 }));
     const plain = await this.readList(source, page, false);
     if (plain) return plain;

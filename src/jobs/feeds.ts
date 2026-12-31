@@ -1,7 +1,6 @@
 /**
  * Readers for employers' own public job feeds. SmartRecruiters is missing on
- * purpose: robots.txt on its API host refuses every reader but one, so its
- * career pages are read as ordinary web pages instead.
+ * purpose: robots.txt on its API host refuses every reader but one.
  */
 import { CrawlError } from "../errors.js";
 import type { Net } from "../net.js";
