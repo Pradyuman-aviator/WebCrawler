@@ -14,6 +14,79 @@ const judge = (text: string, person: Person, name: string, more = {}) =>
   checkEligibility(post(text, more), person).checks.find((check) => check.name === name)?.result;
 
 describe("eligibility", () => {
+  // Each of these wrongly ruled a person out in the benchmark on real postings.
+  it.each<[string, Person, string, string, object?]>([
+    [
+      "The base salary range is currently for residents of the United States only.",
+      { country: "India" },
+      "location",
+      "unclear",
+      { location: "Remote" },
+    ],
+    [
+      "Candidates based in Mumbai or willing to relocate are encouraged to apply.",
+      { country: "United States" },
+      "location",
+      "unclear",
+    ],
+    [
+      "",
+      { country: "India", city: "Bengaluru", can_relocate: false },
+      "location",
+      "unclear",
+      { location: "India" },
+    ],
+    [
+      "Must possess a computer science or engineering degree",
+      { branch: "Mechanical Engineering" },
+      "degree",
+      "meets",
+    ],
+    [
+      "Must possess a computer science or engineering degree.",
+      { branch: "Electronics" },
+      "degree",
+      "meets",
+    ],
+    [
+      "Fully remote, backed by investors.",
+      { country: "India", city: "Bengaluru", can_relocate: false },
+      "location",
+      "unclear",
+      { location: "New Jersey" },
+    ],
+    [
+      "Great team. #LI-Remote",
+      { country: "India", city: "Bengaluru", can_relocate: false },
+      "location",
+      "unclear",
+      { location: "Austin, TX" },
+    ],
+    [
+      "",
+      { country: "India", city: "Bengaluru", can_relocate: false },
+      "location",
+      "meets",
+      { location: "Worldwide" },
+    ],
+    [
+      "You must live within commuting distance of our Toronto, Canada office.",
+      { country: "India", can_relocate: true },
+      "location",
+      "unclear",
+      { location: "Toronto, Canada" },
+    ],
+  ])("does not rule out: %s", (text, person, name, result, more = {}) => {
+    expect(judge(text, person, name, more)).toBe(result);
+  });
+  it("still rules out a place that is out of reach", () => {
+    const person = { country: "India", city: "Bengaluru", can_relocate: false };
+    expect(judge("", person, "location", { location: "Noida, Uttar Pradesh" })).toBe("fails");
+    expect(
+      judge("You must be located in Canada.", person, "location", { location: "Remote, Canada" }),
+    ).toBe("fails");
+  });
+
   it("keeps a job on the last day to apply", () => {
     const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
     const on = (deadline: string) => judge("", {}, "deadline", { deadline });
@@ -145,6 +218,21 @@ describe("duplicates", () => {
       "different",
     ],
   ])("%s", (_, more, result) => expect(compare(listed({}), listed(more)).result).toBe(result));
+
+  it("keeps two numbers on one board, and two places of one requisition, apart", () => {
+    const at = (id: number, more = {}) =>
+      listed({
+        url: `https://job-boards.greenhouse.io/acme/jobs/${id}`,
+        applyUrl: "",
+        requisition: null,
+        ...more,
+      });
+    expect(compare(at(1), at(2)).result).toBe("review");
+    const [here, there] = ["Remote, Israel", "Remote, Poland"].map((location, i) =>
+      at(i + 1, { location, requisition: "R-1" }),
+    );
+    expect(compare(here!, there!).result).toBe("review");
+  });
 
   it("trusts requisition numbers", () => {
     const other = { url: "https://acme.test/jobs/2", applyUrl: "" };

@@ -35,21 +35,34 @@ export function compare(a: Listed, b: Listed): Verdict {
 
   const sameCompany =
     companyKey(a.company) === companyKey(b.company) && companyKey(a.company) !== "";
-  const text = similarity(a.description, b.description);
   const title = titleMatch(a.title, b.title);
+  // Titles settle most pairs, and comparing the texts is the slow part.
+  if (!sameCompany && title < 0.8) return done("different", 0, "Different companies.");
+  const ids = [a.requisition, b.requisition].map((id) => (id ? flat(id) : null));
+  if (sameCompany) {
+    // One number may cover several places or languages, each its own opening.
+    if (ids[0] && ids[0] === ids[1] && title >= 0.5) {
+      const apart = title < 0.8 || placeMatch(a.location, b.location) === "different";
+      return apart
+        ? done(
+            "review",
+            0.8,
+            `Same requisition number ${a.requisition}, but another title or place.`,
+          )
+        : done("same", 0.98, `Same requisition number ${a.requisition}.`);
+    }
+    if (title < 0.5) return done("different", 0.1, "Different titles.");
+    if (levelOf(a.title) !== levelOf(b.title))
+      return done("different", 0.2, "Different levels in the title.");
+  }
+  const text = similarity(a.description, b.description);
   if (text !== null) reasons.push(`Descriptions are ${Math.round(text * 100)}% alike.`);
   if (!sameCompany)
     // An agency or a parent company may repost a job under its own name.
-    return text !== null && text >= 0.85 && title >= 0.8
+    return text !== null && text >= 0.85
       ? done("review", text * 0.8, "Different company names, nearly the same text.")
       : done("different", 0, "Different companies.");
 
-  const ids = [a.requisition, b.requisition].map((id) => (id ? flat(id) : null));
-  if (ids[0] && ids[0] === ids[1] && title >= 0.5)
-    return done("same", 0.98, `Same requisition number ${a.requisition}.`);
-  if (title < 0.5) return done("different", 0.1, "Different titles.");
-  if (levelOf(a.title) !== levelOf(b.title))
-    return done("different", 0.2, "Different levels in the title.");
   const batches = [a, b].map((job) =>
     readBatches(`${job.title}\n${job.description}`)?.years.join(),
   );
@@ -71,10 +84,12 @@ export function compare(a: Listed, b: Listed): Verdict {
         : "Different places.",
   );
   // Two numbers from one employer are two openings, however alike they read.
-  if (ids[0] && ids[1] && ids[0] !== ids[1])
+  const [here, there] = [a, b].map(boardJob);
+  const twoOnBoard = here && there && here.board === there.board && here.id !== there.id;
+  if (twoOnBoard || (ids[0] && ids[1] && ids[0] !== ids[1]))
     return text !== null && text >= 0.95 && title === 1 && place === "same"
-      ? done("review", score * 0.8, "Same text and place, but different requisition numbers.")
-      : done("different", score * 0.5, "Different requisition numbers.");
+      ? done("review", score * 0.8, "Same text and place, but different job numbers.")
+      : done("different", score * 0.5, "Different job numbers.");
   if (title >= 0.95 && place === "same" && text !== null && text >= 0.8)
     return done("same", score, "Same company, title, place and text.");
   if (score >= 0.62)
@@ -88,6 +103,14 @@ export function compare(a: Listed, b: Listed): Verdict {
   return done("different", score, "Too little in common.");
 }
 
+function boardJob(job: Listed): { board: string; id: string } | null {
+  try {
+    const { board, jobId } = readJobAddress(job.url);
+    return board && jobId ? { board: `${board.kind}:${board.token}`, id: jobId } : null;
+  } catch {
+    return null;
+  }
+}
 const addressesOf = (job: Listed) =>
   new Set(
     [job.url, job.applyUrl].flatMap((url) => {
@@ -165,8 +188,9 @@ function placeMatch(a: string, b: string): "same" | "different" | "unknown" {
     text
       .split(/[;,/|]/)
       .map((part) => part.trim())
-      .filter((part) => part.length > 2);
+      .filter((part) => part.length > 2 && !/^(?:remote|hybrid|on-?site)$/i.test(part));
   // Compare the first part, the city; a shared country alone says little.
+  // In "Remote, Israel" the first part is the country, and it has to agree.
   const [first, second] = [parts(a)[0] ?? "", parts(b)[0] ?? ""];
   if (matchesPlace(b, first) || matchesPlace(a, second))
     return countriesIn(first).size || first === second ? "same" : "unknown";
