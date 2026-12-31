@@ -201,7 +201,7 @@ export class Jobs {
           url: page.finalUrl,
           company: postings[0]!.company,
           jobs: postings,
-          complete: true,
+          complete: !endsEarly(page),
           total: null,
         },
         strategy: "json_ld",
@@ -281,7 +281,7 @@ export class Jobs {
         url: first.finalUrl,
         company: null,
         jobs: list,
-        complete: !cut && !short,
+        complete: !cut && !short && !endsEarly(first),
         total: short ? stated : null,
       },
       strategy: `learned:${read.profile.rules.kind}`,
@@ -645,6 +645,9 @@ export class Jobs {
     };
   }
 }
+
+/** A page that stops in the middle may have lost some of its jobs. */
+const endsEarly = (page: Page) => /<body/i.test(page.body) && !/<\/(?:body|html)>/i.test(page.body);
 
 /** "software, data, AI" means any of the three. */
 export const splitTerms = (query: string | undefined): string[] =>
