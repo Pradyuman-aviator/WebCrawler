@@ -71,7 +71,7 @@ export function readYears(
         .at(-1) ?? "";
     const around = lead + match[0];
     if (
-      !/experience|exp\b|working|hands[- ]on|expertise|proficien\w+|must[- ]have|building|professional|industry|software|engineering|development/i.test(
+      !/experience|exp\b|working|hands[- ]on|expertise|proficien\w+|must[- ]have|building|professional|industry|software|engineering|development|years? (?:in|of|with|as)\b/i.test(
         around,
       )
     )
@@ -86,7 +86,7 @@ export function readYears(
       best = {
         min,
         max: match[2] ? Number(match[2]) : null,
-        excerpt: excerptAt(text, match.index, match[0].length),
+        excerpt: excerptAt(text, text.indexOf(match[1]!, match.index), 1),
       };
   }
   return best;

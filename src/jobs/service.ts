@@ -657,7 +657,10 @@ export class Jobs {
         fields[name] = field(prose, fact.value, fact.evidence, fact.confidence);
     for (const name of EXPECTED) fields[name] ??= unknown(context.origin);
     await askUnclear(this.model, prose.text, context.origin, fields);
-    let requirements = readRequirements(description);
+    // "GitLab" in a GitLab posting is the employer, not a skill.
+    let requirements = readRequirements(description).filter(
+      ({ skills }) => !skills.some((name) => companyKey(name) === companyKey(company)),
+    );
     if (!requirements.length && description.length > 300)
       requirements = await askRequirements(this.model, description);
     return {

@@ -120,7 +120,10 @@ export async function askRequirements(model: Model, text: string): Promise<Requi
   return (answer?.skills ?? [])
     .filter(
       ({ skill, quote }) =>
-        skill.trim().length > 1 && isQuoted(quote, text) && isQuoted(skill, quote),
+        skill.trim().length > 1 &&
+        skill.trim().split(/\s+/).length <= 4 &&
+        isQuoted(quote, text) &&
+        isQuoted(skill, quote),
     )
     .map(({ skill, need, quote }) => ({
       skills: [skillsIn(skill)[0]?.name ?? skill.trim()],

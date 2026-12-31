@@ -15,11 +15,11 @@ export type Requirement = {
 const SOFT =
   /\b(?:prefer(?:red|ably|ence)?|nice[- ]to[- ]haves?|good[- ]to[- ]haves?|(?:is |are |be )?an? (?:big |huge |strong |added |definite )?(?:plus|bonus|advantage)|bonus(?: points)?|desir(?:ed|able)|ideally|optional(?:ly)?|would be (?:great|nice|helpful)|not (?:required|mandatory|necessary)|brownie points)\b/i;
 const HARD_HEAD =
-  /\b(?:requirements?|qualifications?|must[- ]haves?|what (?:you(?:'|’)ll need|you need|you bring|we(?:'|’)re looking for|we are looking for|we look for|we expect)|who you are|you have|you (?:should|must) have|skills?|about you|your (?:profile|background|experience)|eligibility|experience|looking for)\b/i;
+  /\b(?:requirements?|qualifications?|must[- ]haves?|what (?:you(?:'|’)ll (?:need|bring|have)|you need|you bring|we(?:'|’)re looking for|we are looking for|we look for|we expect)|who you are|you have|you (?:should|must) have|skills?|about you|your (?:profile|background|experience)|eligibility|experience|looking for)\b/i;
 const OTHER_HEAD =
   /\b(?:responsibilit\w+|what you(?:'|’)ll (?:do|be doing|build|work)|what you will|you will|the role|about (?:us|the|\w+$)|who we are|why (?:join|us|work)|benefits|perks|what we offer|we offer|compensation|our (?:stack|tech stack|values|culture)|duties|day[- ]to[- ]day|equal opportunit\w+|hiring process|how to apply)\b/i;
 const ASKS =
-  /\b(?:experience|experienced|proficien\w+|knowledge|familiar\w*|understanding|expertise|hands[- ]on|strong|solid|must|required?|requires|skilled|fluen\w+|command|working with|ability|comfortable|background|degree of|competen\w+|well[- ]versed|exposure|you know|you have|skills?)\b/i;
+  /\b(?:experience|experienced|proficien\w+|knowledge|familiar\w*|understanding|expertise|hands[- ]on|strong|solid|must|required?|requires|skilled|fluen\w+|command|working with|ability|comfort\w*|background|degree of|competen\w+|well[- ]versed|exposure|you know|you have|skills?)\b/i;
 const EXAMPLES =
   /\b(?:one or more|one of|any of|at least one|either|such as|like|e\.g\.?|for example|including but not limited to|similar to|or similar|or equivalent)\b/i;
 
