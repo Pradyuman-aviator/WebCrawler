@@ -1,0 +1,65 @@
+{
+  "silent_failures": {
+    "on": "2026-12-31",
+    "sources": [
+      "careers_page",
+      "json_ld",
+      "greenhouse",
+      "lever",
+      "ashby"
+    ],
+    "faults": [
+      "server_error",
+      "unavailable",
+      "refused",
+      "too_many_requests",
+      "gone",
+      "empty_answer",
+      "empty_list",
+      "half_an_answer",
+      "most_jobs_missing",
+      "human_check",
+      "sign_in",
+      "error_page_with_200",
+      "other_page_with_200",
+      "redirect_loop",
+      "cookie_wall"
+    ],
+    "cases": 140,
+    "silent": 0,
+    "answers": {
+      "partial": 76,
+      "failed": 60,
+      "needs_user": 4
+    }
+  },
+  "crash_recovery": {
+    "on": "2026-12-31",
+    "runs": 20,
+    "pages_per_crawl": 25,
+    "recovered": 20,
+    "killed_after_pages": [
+      3,
+      3,
+      4,
+      5,
+      5,
+      9,
+      10,
+      11,
+      12,
+      12,
+      15,
+      19,
+      21,
+      21,
+      21,
+      22,
+      22,
+      24,
+      24,
+      25
+    ],
+    "pages_read_twice": 2
+  }
+}
