@@ -74,7 +74,7 @@
       "www.meesho.io: 0 of 61 (The site answered 403 (access refused).)"
     ]
   },
-  "discovery_website_test": {
+  "discovery_website_test_first_run": {
     "on": "2026-12-31",
     "employers": 12,
     "jobs": 1606,
@@ -87,6 +87,47 @@
       "stripe.com: 7 of 717 (https://stripe.com/in/careers/search -> https://stripe.com/in/careers/search ok: Read 7 jobs.)",
       "www.rubrik.com: 0 of 235 (The site answered 403 (access refused).)",
       "porter.in: 0 of 3 (https://porter.in/careers -> https://porter.in/careers failed: The page loaded, but no job list was recognised on it.)"
+    ]
+  },
+  "discovery_website_test_after_fixes": {
+    "on": "2026-12-31",
+    "employers": 12,
+    "jobs": 1606,
+    "found": 592,
+    "recall": 0.369,
+    "mean_recall_per_employer": 0.695,
+    "not_in_the_feed": 0,
+    "misses": [
+      "www.okta.com: 0 of 307 (The host name was not found.)",
+      "stripe.com: 248 of 717 (https://stripe.com/in/careers/search -> https://stripe.com/in/careers/search partial: Read 248 of an unknown number of jobs.)",
+      "www.rubrik.com: 0 of 235 (The site answered 403 (access refused).)",
+      "porter.in: 0 of 3 (https://porter.darwinbox.in/ms/candidate/careers -> https://porter.darwinbox.in/ms/candidate/careers needs_user: The site shows a human check (\"Just a moment...\").)"
+    ]
+  },
+  "discovery_rules_dev": {
+    "on": "2026-12-31",
+    "employers": 12,
+    "jobs": 559,
+    "found": 540,
+    "recall": 0.966,
+    "mean_recall_per_employer": 0.917,
+    "not_in_the_feed": 0,
+    "misses": [
+      "www.druva.com: 0 of 19 (no list recognised)"
+    ]
+  },
+  "discovery_rules_test": {
+    "on": "2026-12-31",
+    "employers": 12,
+    "jobs": 1606,
+    "found": 595,
+    "recall": 0.37,
+    "mean_recall_per_employer": 0.779,
+    "not_in_the_feed": 1,
+    "misses": [
+      "www.okta.com: 0 of 307 ( The host name was not found.)",
+      "stripe.com: 248 of 717 (learned:html, complete: false)",
+      "www.rubrik.com: 0 of 235 ( The site answered 403 (access refused).)"
     ]
   }
 }
