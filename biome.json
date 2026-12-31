@@ -8,6 +8,7 @@
       "*.json",
       "*.ts",
       "!bench/.out",
+      "!bench/results.json",
       "!package-lock.json"
     ]
   },
