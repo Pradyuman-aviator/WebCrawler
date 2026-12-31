@@ -83,6 +83,12 @@ const MIGRATIONS = [
     via TEXT, error TEXT, at INTEGER NOT NULL, PRIMARY KEY (crawl_id, url)
   );
   `,
+  `
+  -- The model is asked once per question and text.
+  CREATE TABLE answers (key TEXT PRIMARY KEY, answer TEXT NOT NULL, at INTEGER NOT NULL);
+  -- What the caller was already told about a watched company.
+  ALTER TABLE sources ADD COLUMN reported_at INTEGER;
+  `,
 ];
 
 export function openDb(dataDir: string): Db {

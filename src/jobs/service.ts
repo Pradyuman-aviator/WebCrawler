@@ -16,11 +16,13 @@ import { feedFor, isBoard } from "./feeds.js";
 import { matchesPlace } from "./places.js";
 import { readPostings } from "./posting.js";
 import { Profiles } from "./profiles.js";
+import { type Requirement, readRequirements } from "./requirements.js";
 import { applyRules, hasMoreButton, nextPage, statedTotal } from "./rules.js";
 import { findBoard, saysNoneOpen } from "./site.js";
 import { type Diff, type Job, type Source, Store } from "./store.js";
 import { matchScore, readLevel } from "./titles.js";
 import type { BoardKind, Listing, Question, RawJob } from "./types.js";
+import { askRequirements, askUnclear } from "./unclear.js";
 
 export type ReadStatus = "ok" | "empty" | "partial" | "suspicious" | "failed" | "needs_user";
 export type SourceRead = {
@@ -46,7 +48,7 @@ export class Jobs {
     db: Db,
     private readonly net: Net,
     private readonly pages: Pages,
-    model: Model,
+    private readonly model: Model,
   ) {
     this.store = new Store(db);
     this.profiles = new Profiles(this.store, model);
@@ -461,6 +463,15 @@ export class Jobs {
       .map(({ job }) => job);
   }
 
+  /** Saved jobs that could be the same opening: same company, or same title. */
+  lookalikes(job: Job): Job[] {
+    return this.store.db
+      .prepare(
+        "SELECT * FROM jobs WHERE id<>? AND state<>'closed' AND (company_key=? OR title=? COLLATE NOCASE) LIMIT 3000",
+      )
+      .all(job.id, job.company_key, job.title) as Job[];
+  }
+
   /** The saved job for an id or address. An unknown id is an error. */
   lookup(input: string): Job | undefined {
     const wanted = input.trim();
@@ -507,7 +518,14 @@ export class Jobs {
       location: field({ ...origin, text }, job.location, job.location, "stated"),
     };
     for (const name of EXPECTED) fields[name] = unknown(origin);
-    return { job, fields, description: job.description ?? "", questions: null, strategy: "list" };
+    return {
+      job,
+      fields,
+      requirements: [],
+      description: job.description ?? "",
+      questions: null,
+      strategy: "list",
+    };
   }
 
   boardOf(job: Job | undefined, url: string) {
@@ -581,7 +599,7 @@ export class Jobs {
     });
   }
 
-  private explain(
+  private async explain(
     raw: RawJob,
     company: string,
     context: {
@@ -591,7 +609,7 @@ export class Jobs {
       strategy: string;
       page: Page | null;
     },
-  ): Extracted {
+  ): Promise<Extracted> {
     const description = raw.description ?? "";
     this.store.record([{ ...raw, company: company || null }], {
       source: context.source,
@@ -638,7 +656,18 @@ export class Jobs {
       if (!fields[name]?.value)
         fields[name] = field(prose, fact.value, fact.evidence, fact.confidence);
     for (const name of EXPECTED) fields[name] ??= unknown(context.origin);
-    return { job, fields, description, questions: context.questions, strategy: context.strategy };
+    await askUnclear(this.model, prose.text, context.origin, fields);
+    let requirements = readRequirements(description);
+    if (!requirements.length && description.length > 300)
+      requirements = await askRequirements(this.model, description);
+    return {
+      job,
+      fields,
+      requirements,
+      description,
+      questions: context.questions,
+      strategy: context.strategy,
+    };
   }
 }
 
@@ -669,6 +698,7 @@ const EXPECTED = [
 export type Extracted = {
   job: Job;
   fields: Record<string, Field>;
+  requirements: Requirement[];
   description: string;
   questions: Question[] | null;
   strategy: string;

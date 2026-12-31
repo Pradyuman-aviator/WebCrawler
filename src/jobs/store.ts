@@ -30,6 +30,7 @@ export type Source = {
   posts_per_day: number | null;
   next_check_at: number | null;
   lease_until: number;
+  reported_at: number | null;
 };
 
 export type Job = {

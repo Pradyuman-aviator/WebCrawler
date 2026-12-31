@@ -206,7 +206,8 @@ export function readMarks(
 }
 
 const STUDY =
-  /\b(?:degree|bachelor|master['’]?s|b\.? ?tech|m\.? ?tech|b\.e|b\.s|m\.s|bca|mca|diploma|ph\.?d|graduat\w*|undergrad\w*|qualification|education|disciplines?|branch(?:es)?|stream|field|pursuing|students?|studying|major(?:s|ing)? in)\b|\b(?:BE|BS|BSc|MS|MSc|ME)\b/;
+  /\b(?:degree|bachelor|master['’]?s|b\.? ?tech|m\.? ?tech|b\.e|b\.s|m\.s|bca|mca|diploma|ph\.?d|graduat\w*|undergrad\w*|qualification|education|disciplines?|branch(?:es)?|stream|field|pursuing|students?|studying|major(?:s|ing)? in)\b/i;
+const STUDY_SHORT = /\b(?:BE|BS|BSc|MS|MSc|ME)\b/;
 /** "Strong engineering practices" is a skill. Only a line about study names a branch. */
 export function readStudy(
   text: string,
@@ -220,7 +221,7 @@ export function readStudy(
   let from = 0;
   for (const part of text.split(/(\n+|(?<=[a-z)]{3}[.!?])\s+)/)) {
     const match = part.match(named);
-    if (match?.index !== undefined && (STUDY.test(part) || /degree|bachelor/i.test(part))) {
+    if (match?.index !== undefined && (STUDY.test(part) || STUDY_SHORT.test(part))) {
       const excerpt = excerptAt(text, from + match.index, match[0].length);
       const related =
         /\b(?:related|similar|relevant|equivalent|quantitative|technical)\s+(?:technical |engineering |quantitative |stem )?(?:field|discipline|degree|branch|major|subject|stream)/i.test(

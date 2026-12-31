@@ -26,7 +26,7 @@ export function createApp(
   const net = new Net(db, config, parts.dispatcher);
   const browser = parts.browser ?? new LocalBrowser(net, config);
   const pages = new Pages(db, net, browser, config);
-  const model = parts.model ?? new Ollama(config);
+  const model = parts.model ?? new Ollama(config, db);
   const jobs = new Jobs(db, net, pages, model);
   return {
     config,

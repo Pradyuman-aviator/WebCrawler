@@ -1,4 +1,12 @@
-import { checkJobStatus, extractJob, findCareerPage, findJobs } from "./jobs.js";
+import {
+  checkEligibility,
+  checkJobStatus,
+  detectDuplicate,
+  extractJob,
+  extractQuestions,
+  findCareerPage,
+  findJobs,
+} from "./jobs.js";
 import type { Tool } from "./tool.js";
 import { scrape, searchWeb } from "./web.js";
 
@@ -9,6 +17,9 @@ export const TOOLS: Tool[] = [
   findJobs,
   extractJob,
   checkJobStatus,
+  checkEligibility,
+  extractQuestions,
+  detectDuplicate,
 ];
 
 /** "all", "core", or names separated by commas. A wrong name is an error. */

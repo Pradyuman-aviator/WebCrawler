@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 import type { Config } from "./config.js";
+import { type Db, sha } from "./db.js";
 
 export interface Model {
   /** null when the model is off, slow, or did not give a usable answer. */
@@ -27,7 +28,10 @@ export class Ollama implements Model {
   /** One question at a time: the model fills most of a small GPU. */
   private queue: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly config: Config) {}
+  constructor(
+    private readonly config: Config,
+    private readonly db: Db,
+  ) {}
 
   async state() {
     if (!this.config.MODEL_ENABLED) return "off";
@@ -52,10 +56,21 @@ export class Ollama implements Model {
   }
 
   async ask<S extends z.ZodType>(question: { task: string; page: string; schema: S }) {
+    const { task, page, schema } = question;
+    const key = sha(JSON.stringify([this.config.MODEL, task, page, z.toJSONSchema(schema)]));
+    const saved = this.db.prepare("SELECT answer FROM answers WHERE key=?").get(key) as
+      | { answer: string }
+      | undefined;
+    if (saved) return schema.parse(JSON.parse(saved.answer));
     if ((await this.state()) !== "ready") return null;
     const turn = this.queue.then(() => this.send(question));
     this.queue = turn.catch(() => {});
-    return turn;
+    const answer = await turn;
+    if (answer !== null)
+      this.db
+        .prepare("INSERT OR REPLACE INTO answers(key,answer,at) VALUES (?,?,?)")
+        .run(key, JSON.stringify(answer), Date.now());
+    return answer;
   }
 
   private async send<S extends z.ZodType>({
