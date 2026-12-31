@@ -1,6 +1,8 @@
 /** Loads pages: a recent copy, then plain HTTP, then a browser when needed. */
+
 import { gunzipSync, gzipSync } from "node:zlib";
 import * as cheerio from "cheerio";
+import { Parser } from "htmlparser2";
 import { findWall } from "./access.js";
 import type { Browser, Presses } from "./browser.js";
 import type { Config } from "./config.js";
@@ -82,6 +84,7 @@ export class Pages {
         `This address returns ${got.type.split(";")[0]}, not a web page.`,
       );
     const html = isHtml(got.type, got.body);
+    if (html) failOnDepth(got.body);
     if (html && mode === "auto" && needsBrowser(got.body)) {
       try {
         return await this.render(url, presses);
@@ -106,6 +109,7 @@ export class Pages {
 
   private async render(url: string, presses: Presses): Promise<Page> {
     const shown = await this.browser.render(url, presses);
+    failOnDepth(shown.html);
     failOnStatus(shown.status, shown.html, shown.url);
     failOnWall(shown.status, shown.html, shown.url);
     return this.save(url, {
@@ -155,6 +159,26 @@ export function normalizeUrl(url: URL): string {
   const copy = new URL(url);
   if (!/^#[!/]/.test(copy.hash)) copy.hash = "";
   return copy.toString();
+}
+
+/**
+ * Chrome's parser stops at this depth too. The libraries that read pages take
+ * minutes, or run out of stack, on a page made to nest far deeper.
+ */
+const MAX_DEPTH = 512;
+function failOnDepth(html: string): void {
+  let depth = 0;
+  const parser = new Parser({
+    onopentag() {
+      depth += 1;
+      if (depth > MAX_DEPTH)
+        throw new CrawlError("unreadable", "The page nests its elements too deeply to be read.");
+    },
+    onclosetag() {
+      depth -= 1;
+    },
+  });
+  parser.end(html);
 }
 
 function failOnWall(status: number, html: string, url: string): void {
