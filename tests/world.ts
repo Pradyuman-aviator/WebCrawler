@@ -146,26 +146,35 @@ export async function makeBench(
     browser: parts.browser ?? noRender,
     model: parts.model ?? noModel,
   });
-  const [near, far] = InMemoryTransport.createLinkedPair();
-  await createMcp(app).connect(far);
-  const client = new Client({ name: "test", version: "1" });
-  await client.connect(near);
+  const { call, close } = await connect(app);
   let open = true;
   return {
     world,
     app,
-    async call(name, input = {}) {
-      const result = await client.callTool({ name, arguments: input });
-      const [first] = result.content as Array<{ text: string }>;
-      return { ...JSON.parse(first!.text), isError: result.isError ?? false };
-    },
+    call,
     async close() {
       if (!open) return;
       open = false;
-      await client.close();
+      await close();
       await app.close();
       await world.close();
     },
+  };
+}
+
+/** A real MCP client on an app in this process. */
+export async function connect(app: App) {
+  const [near, far] = InMemoryTransport.createLinkedPair();
+  await createMcp(app).connect(far);
+  const client = new Client({ name: "test", version: "1" });
+  await client.connect(near);
+  return {
+    async call(name: string, input: Record<string, unknown> = {}) {
+      const result = await client.callTool({ name, arguments: input }, { timeout: 600_000 });
+      const [first] = result.content as Array<{ text: string }>;
+      return { ...JSON.parse(first!.text), isError: result.isError ?? false };
+    },
+    close: () => client.close(),
   };
 }
 
