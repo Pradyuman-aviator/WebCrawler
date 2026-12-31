@@ -145,29 +145,27 @@ async function follow(
       `${start.finalUrl} embeds or links ${direct.evidence}`,
     );
   let links = careerLinks(start);
-  if (!links.length && !PATH.test(start.finalUrl))
+  const linked = links.length > 0;
+  if (!linked && !PATH.test(start.finalUrl))
     links = ["/careers", "/jobs"].map((path) => ({
       url: new URL(path, start.finalUrl).toString(),
       text: path,
     }));
+  let unread: { url: string; why: string } | null = null;
   for (const link of links.slice(0, 3)) {
     if (readJobAddress(link.url).board)
       return answer(link.url, `${start.finalUrl} links to it as "${link.text}"`);
     let page: Page;
     try {
-      page = await app.pages.load(link.url);
+      page = await app.jobs.settled(await app.pages.load(link.url));
     } catch (error) {
       const known = toCrawlError(error);
-      // The page exists; it only cannot be read by a program.
-      if (
-        ["needs_user", "robots_disallowed", "forbidden"].includes(known.code) &&
-        link.text !== "/careers" &&
-        link.text !== "/jobs"
-      )
-        return answer(
-          link.url,
-          `${start.finalUrl} links to it as "${link.text}". It could not be read: ${known.message}`,
-        );
+      // A page the site links to exists, even when a program cannot read it.
+      if (linked && known.code !== "not_found")
+        unread ??= {
+          url: link.url,
+          why: `${start.finalUrl} links to it as "${link.text}". It could not be read: ${known.message}`,
+        };
       continue;
     }
     const board = findBoard(page);
@@ -182,6 +180,7 @@ async function follow(
       `${deeper ? page.finalUrl : start.finalUrl} links to it as "${deeper?.text ?? link.text}"`,
     );
   }
+  if (unread) return answer(unread.url, unread.why);
   return PATH.test(start.finalUrl)
     ? answer(start.finalUrl, "The address given is a careers page.")
     : null;

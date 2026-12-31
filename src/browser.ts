@@ -187,16 +187,17 @@ function noForms(): void {
 
 /** The page as HTML, with open shadow roots written out as normal content. */
 function serialize(): string {
-  const open = (from: ParentNode) => {
-    for (const el of from.querySelectorAll("*")) {
-      if (!el.shadowRoot) continue;
-      open(el.shadowRoot);
-      const copy = document.createElement("div");
-      copy.innerHTML = el.shadowRoot.innerHTML;
-      el.append(copy);
-    }
-  };
-  open(document);
+  const roots: Array<Document | ShadowRoot> = [document];
+  // The list grows while it is read, so roots inside roots are found too.
+  for (const root of roots)
+    for (const el of root.querySelectorAll("*")) if (el.shadowRoot) roots.push(el.shadowRoot);
+  // Inner ones first, so an outer copy holds them.
+  for (const root of roots.reverse()) {
+    if (!("host" in root)) continue;
+    const copy = document.createElement("div");
+    copy.innerHTML = root.innerHTML;
+    root.host.append(copy);
+  }
   return document.documentElement.outerHTML;
 }
 

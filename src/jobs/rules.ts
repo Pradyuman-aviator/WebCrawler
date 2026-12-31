@@ -58,6 +58,12 @@ function domOf(page: Page): $ {
 
 const NEVER_TITLE =
   "script,style,noscript,template,svg,option,select,nav,footer,input,textarea,label";
+/** The site's own header is not a list. A header inside a job's card may be. */
+const inFrame = ($: $, el: El) => {
+  if ($(el).closest(NEVER_TITLE).length) return true;
+  const header = $(el).closest("header");
+  return header.length > 0 && !header.closest("article,li,section,main,a").length;
+};
 /** An element's own words, without those of nested elements. */
 const ownText = ($: $, el: El) =>
   oneLine(
@@ -70,7 +76,7 @@ const ownText = ($: $, el: El) =>
   );
 function textElements($: $, scope?: El): El[] {
   const all = (scope ? $(scope).find("*").addBack() : $("body *")).toArray() as unknown as El[];
-  return all.filter((el) => ownText($, el) && !$(el).closest(NEVER_TITLE).length);
+  return all.filter((el) => ownText($, el) && !inFrame($, el));
 }
 
 /** "h3.job-title", keeping the class names that look written by a person. */
@@ -156,9 +162,7 @@ const job = (page: Page, at: { title: string; location: string; link: string | n
 
 function fromHtml(page: Page, rules: Extract<Rules, { kind: "html" }>): RawJob[] {
   const $ = domOf(page);
-  const found = $(rules.title)
-    .toArray()
-    .filter((el) => !$(el).closest(NEVER_TITLE).length) as unknown as El[];
+  const found = ($(rules.title).toArray() as unknown as El[]).filter((el) => !inFrame($, el));
   const titles = new Set<unknown>(found);
   return found.flatMap((el) => {
     const title = ownText($, el);
@@ -431,14 +435,22 @@ export function nextPage(page: Page): string | null {
 export const hasMoreButton = (html: string) =>
   /<(?:button|a)\b[^>]*>(?:\s|<[^>]+>)*(?:load|show|view|see)\s+(?:\d+\s+)?more\b/i.test(html);
 
+/** Postings of one site share a folder, as in "/openings/123". Menus do not. */
+function shareFolder(jobs: RawJob[]): boolean {
+  const folders = new Map<string, number>();
+  const linked = jobs.filter((item) => item.extra.linked !== false);
+  for (const { url } of linked) {
+    const { host, pathname } = new URL(url);
+    const folder = host + pathname.replace(/[^/]+\/?$/, "");
+    if (/\w\/\w/.test(folder)) folders.set(folder, (folders.get(folder) ?? 0) + 1);
+  }
+  return Math.max(0, ...folders.values()) >= jobs.length * 0.7;
+}
+
 /** Repeated text on the page, for a model to say which group holds the titles. */
 export function textGroups(page: Page): Array<{ rules: Rules; samples: string[] }> {
   return htmlRules(page, (text) => text.length >= 4 && text.length <= 110 && /\p{L}{3}/u.test(text))
     .map((rules) => ({ rules, jobs: applyRules(page, rules) }))
-    .filter(
-      ({ jobs }) =>
-        jobs.length >= 2 &&
-        jobs.filter((item) => item.extra.linked !== false).length >= jobs.length * 0.7,
-    )
+    .filter(({ jobs }) => jobs.length >= 2 && shareFolder(jobs))
     .map(({ rules, jobs }) => ({ rules, samples: jobs.slice(0, 5).map((item) => item.title) }));
 }

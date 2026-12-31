@@ -209,6 +209,46 @@ describe("layout changes", () => {
   });
 });
 
+describe("lists that a script fills", () => {
+  const shell = (says: string) =>
+    `<html><body><h1>Jobs</h1><p>${"We build useful things together every day. ".repeat(20)}</p><p>${says}</p></body></html>`;
+  const shows = (html: string) => ({
+    render: async (url: string) => ({ html, url, status: 200, ms: 1 }),
+    close: async () => {},
+  });
+
+  it("does not believe '0 jobs' in plain HTML before a browser has looked", async () => {
+    bench = await makeBench({ browser: shows(listPage(someJobs(6))) });
+    change(shell("0 jobs available"));
+    expect(await read()).toMatchObject({ status: "ok", count: 6 });
+    await bench.close();
+    bench = await makeBench({ env: { WEBCRAWLER_BROWSER: "off" } });
+    change(shell("0 jobs available"));
+    expect(await read()).toMatchObject({ status: "failed" });
+  });
+
+  it("tries the browser before it asks the model", async () => {
+    const model = new FakeModel(() => ({ group: 1 }));
+    bench = await makeBench({ model, browser: shows(listPage(someJobs(6))) });
+    change(
+      shell(
+        '<ul><li><a href="/a/b/one">Culture</a></li><li><a href="/a/b/two">Perks</a></li></ul>',
+      ),
+    );
+    expect(await read()).toMatchObject({ status: "ok", count: 6 });
+    expect(model.asked).toHaveLength(0);
+  });
+
+  it("does not offer a menu to the model as a list of jobs", async () => {
+    const model = new FakeModel(() => ({ group: 1 }));
+    bench = await makeBench({ model });
+    change(
+      shell('<ul><li><a href="/culture">Culture</a></li><li><a href="/perks">Perks</a></li></ul>'),
+    );
+    expect(await read()).toMatchObject({ status: "failed" });
+  });
+});
+
 describe("silent failures", () => {
   it("calls a list that suddenly empties suspicious and closes nothing", async () => {
     bench = await makeBench();

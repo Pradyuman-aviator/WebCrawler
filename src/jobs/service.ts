@@ -35,6 +35,14 @@ export type SourceRead = {
   strategy: string | null;
   diff: Diff;
 };
+type SiteRead = {
+  listing: Listing;
+  strategy: string;
+  none: string | null;
+  /** Set when the jobs were found at another source than the one asked for. */
+  source?: Source;
+  note?: string | null;
+};
 const MAX_PAGES = 20;
 export const NO_LINKS =
   "Jobs are listed, but the page gives no link for some of them. Their url is the list page; do not build links yourself.";
@@ -140,7 +148,7 @@ export class Jobs {
     let result: SourceRead;
     let current = source;
     try {
-      const found = isBoard(source.kind)
+      const found: SiteRead = isBoard(source.kind)
         ? {
             listing: await feedFor(source.kind).list(this.net, source.token, { ...options, max }),
             strategy: `api:${source.kind}`,
@@ -148,7 +156,6 @@ export class Jobs {
           }
         : await this.readSite(source);
       current = found.source ?? source;
-      const note = "note" in found ? found.note : null;
       result = this.judge(
         current,
         found.listing,
@@ -156,7 +163,7 @@ export class Jobs {
         found.none,
         Boolean(options.query),
       );
-      if (note) result.message += ` ${note}`;
+      if (found.note) result.message += ` ${found.note}`;
     } catch (error) {
       const known = toCrawlError(error);
       result = {
@@ -184,34 +191,33 @@ export class Jobs {
     return { ...result, source: this.store.source(result.source.id) ?? result.source };
   }
 
-  private async readSite(source: Source): Promise<{
-    listing: Listing;
-    strategy: string;
-    none: string | null;
-    source?: Source;
-    note?: string | null;
-  }> {
-    const page = await this.pages.load(source.url, { maxAgeMs: 60_000 });
-    const board = findBoard(page);
-    if (board) return this.readBoard(source, board);
-    const postings = readPostings(page.body, page.finalUrl);
-    if (postings.length)
-      return {
-        listing: {
-          url: page.finalUrl,
-          company: postings[0]!.company,
-          jobs: postings,
-          complete: !endsEarly(page),
-          total: null,
-        },
-        strategy: "json_ld",
-        none: null,
-      };
-    const read = await this.readLearned(source, page);
+  /**
+   * The page as a visitor sees it, when its plain HTML says that nothing is
+   * open: many sites write "0 jobs" first and let a script fill the list.
+   */
+  async settled(page: Page): Promise<Page> {
+    return saysNoneOpen(visibleText(page.body)) ? ((await this.rendered(page)) ?? page) : page;
+  }
+  private async rendered(page: Page): Promise<Page | null> {
+    if (page.via === "browser") return null;
+    const shown = await this.pages
+      .load(page.finalUrl, { render: "always", maxAgeMs: 60_000 })
+      .catch(() => null);
+    return shown?.via === "browser" ? shown : null;
+  }
+
+  /** Plain HTML first, then a browser, and the model only for what is left. */
+  private async readSite(source: Source): Promise<SiteRead> {
+    let page = await this.settled(await this.pages.load(source.url, { maxAgeMs: 60_000 }));
+    const plain = await this.readList(source, page, false);
+    if (plain) return plain;
+    const shown = await this.rendered(page);
+    if (shown) page = shown;
+    const read = await this.readList(source, page, true);
     if (read) return read;
-    const text = visibleText(page.body);
-    const none = saysNoneOpen(text);
-    if (none)
+    const none = saysNoneOpen(visibleText(page.body));
+    // "0 jobs" in plain HTML may only mean that no script has run yet.
+    if (none && (page.via === "browser" || !none.startsWith("0")))
       return {
         listing: { url: page.finalUrl, company: null, jobs: [], complete: true, total: 0 },
         strategy: "page",
@@ -223,17 +229,34 @@ export class Jobs {
       if (linked) return this.readBoard(source, linked);
       const next = await this.pages.load(link.url, { maxAgeMs: 60_000 }).catch(() => null);
       if (!next || next.finalUrl === page.finalUrl) continue;
-      const found = findBoard(next);
-      if (found) return this.readBoard(source, found);
       const target = this.sourceAt(next.finalUrl, source.company, source.url);
-      const inner = await this.readLearned(target, next);
-      if (inner) return { ...inner, source: target };
+      const inner = await this.readList(target, await this.settled(next), true);
+      if (inner) return { source: target, ...inner };
     }
     throw new CrawlError(
       "unreadable",
       "The page loaded, but no job list was recognised on it.",
       "Do not report this as no jobs and do not make up job links. Ask the user to open the page.",
     );
+  }
+
+  /** The jobs on one page: its job board, its own data, then learned rules. */
+  private async readList(source: Source, page: Page, ask: boolean): Promise<SiteRead | null> {
+    const board = findBoard(page);
+    if (board) return this.readBoard(source, board);
+    const postings = readPostings(page.body, page.finalUrl);
+    if (!postings.length) return this.readLearned(source, page, ask);
+    return {
+      listing: {
+        url: page.finalUrl,
+        company: postings[0]!.company,
+        jobs: postings,
+        complete: !endsEarly(page),
+        total: null,
+      },
+      strategy: "json_ld",
+      none: null,
+    };
   }
 
   private async readBoard(source: Source, board: { kind: BoardKind; token: string }) {
@@ -247,7 +270,7 @@ export class Jobs {
   }
 
   /** Learned rules over every page of the list. */
-  private async readLearned(source: Source, first: Page) {
+  async readLearned(source: Source, first: Page, ask = true): Promise<SiteRead | null> {
     let page = first;
     if (hasMoreButton(page.body) || source.pagination === "load_more") {
       const more = await this.pages
@@ -255,7 +278,7 @@ export class Jobs {
         .catch(() => null);
       if (more) page = more;
     }
-    const read = await this.profiles.read(source, page);
+    const read = await this.profiles.read(source, page, ask);
     if (!read) return null;
     const jobs = new Map(read.jobs.map((job) => [`${job.url}|${job.jobId}`, job]));
     let pagination = page.via === "browser" && page !== first ? "load_more" : "one_page";

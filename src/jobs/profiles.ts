@@ -47,8 +47,11 @@ export class Profiles {
     return rows.map((row) => ({ ...row, rules: Rules.parse(JSON.parse(row.rules)) }));
   }
 
-  /** Reads the list with the active rules, or repairs them. null: no list found. */
-  async read(source: Source, page: Page): Promise<Reading | null> {
+  /**
+   * Reads the list with the active rules, or repairs them. null: no list found.
+   * The model is only asked when `ask` is set.
+   */
+  async read(source: Source, page: Page, ask = true): Promise<Reading | null> {
     const versions = this.versions(source.id);
     const examples = this.examples(source);
     const usual = source.usual_count ?? 0;
@@ -71,11 +74,13 @@ export class Profiles {
     const [best] = proposeRules(page);
     const proposal: (Proposal & { origin: "rule" | "model" }) | null = best
       ? { ...best, origin: "rule" }
-      : await this.askModel(page);
+      : ask
+        ? await this.askModel(page)
+        : null;
     if (!proposal) {
       if (active && now.length && !examples.length)
         return { jobs: now, profile: active, note: null };
-      if (active)
+      if (active && ask)
         throw new CrawlError(
           "unreadable",
           `The page layout changed (${problem}) and no new rules could be found.`,
