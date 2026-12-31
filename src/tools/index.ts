@@ -9,6 +9,7 @@ import {
 } from "./jobs.js";
 import { batchScrape, crawl, crawlStatus, diff, extract, map, monitor, verify } from "./site.js";
 import type { Tool } from "./tool.js";
+import { discoverCompanies, findReferralLeads, monitorCompany, siteMemory } from "./watch.js";
 import { scrape, searchWeb } from "./web.js";
 
 export const TOOLS: Tool[] = [
@@ -21,6 +22,10 @@ export const TOOLS: Tool[] = [
   checkEligibility,
   extractQuestions,
   detectDuplicate,
+  discoverCompanies,
+  monitorCompany,
+  findReferralLeads,
+  siteMemory,
   batchScrape,
   map,
   crawl,

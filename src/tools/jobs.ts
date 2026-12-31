@@ -13,7 +13,7 @@ import { day, type Job } from "../jobs/store.js";
 import { clip } from "../text.js";
 import { envelope, fitRows, fitText, nextOffset, offset, tool } from "./tool.js";
 
-const jobRow = z.object({
+export const jobRow = z.object({
   job_id: z.string().describe("Pass this to extract_job."),
   title: z.string(),
   company: z.string(),

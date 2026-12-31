@@ -351,9 +351,9 @@ export class Jobs {
   }
 
   /** Reads again only when the last good read is not recent. */
-  async readIfStale(source: Source, query?: string): Promise<SourceRead> {
+  async readIfStale(source: Source, query?: string, fresh = FRESH): Promise<SourceRead> {
     const big = source.kind === "workday" && query;
-    if (!big && source.last_success_at && Date.now() - source.last_success_at < FRESH) {
+    if (!big && source.last_success_at && Date.now() - source.last_success_at < fresh) {
       const count = source.last_count ?? 0;
       return {
         source,

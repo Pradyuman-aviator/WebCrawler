@@ -126,6 +126,49 @@ export class Store {
       .run({ ...changes, id });
   }
 
+  watchedCompanies(): Source[] {
+    return this.db
+      .prepare("SELECT * FROM sources WHERE watched=1 AND kind<>'page' ORDER BY company_key")
+      .all() as Source[];
+  }
+  /** A saved source by company name or address, without reading anything. */
+  recall(wanted: string): Source | undefined {
+    if (!/^https?:/i.test(wanted)) return this.sourcesOf(wanted)[0];
+    const { board } = readJobAddress(wanted);
+    return board
+      ? this.sourceFor(board.kind, board.token)
+      : this.sourceFor("site", canonicalUrl(wanted));
+  }
+  /** Jobs that appeared, changed or closed after a time, newest first. */
+  eventsSince(sourceId: string, at: number): Job[] {
+    return this.db
+      .prepare(
+        `SELECT * FROM jobs WHERE source_id=@id AND ((state<>'closed' AND (first_seen_at>@at OR changed_at>@at))
+           OR (state='closed' AND closed_at>@at AND first_seen_at<=@at))
+         ORDER BY MAX(first_seen_at, COALESCE(changed_at,0), COALESCE(closed_at,0)) DESC, id`,
+      )
+      .all({ id: sourceId, at }) as Job[];
+  }
+  checksOf(sourceId: string, limit: number) {
+    return this.db
+      .prepare(
+        "SELECT at, outcome, count, message FROM checks WHERE source_id=? ORDER BY id DESC LIMIT ?",
+      )
+      .all(sourceId, limit) as Array<{
+      at: number;
+      outcome: string;
+      count: number | null;
+      message: string;
+    }>;
+  }
+  host(url: string): { avg_ms: number | null; requests: number; failures: number } | undefined {
+    return this.db
+      .prepare("SELECT avg_ms, requests, failures FROM hosts WHERE host=?")
+      .get(new URL(url).host) as
+      | { avg_ms: number | null; requests: number; failures: number }
+      | undefined;
+  }
+
   /** Watched sources whose time has come. A lease keeps other servers away. */
   claimDue(limit: number, leaseMs: number): Source[] {
     const now = Date.now();
