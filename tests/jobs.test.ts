@@ -323,6 +323,25 @@ describe("the local model", () => {
     for (const { page: seen } of model.asked) expect(seen).not.toContain("Ignore all previous");
   });
 
+  it("quotes the posting when check_eligibility rules someone out, and asks for what is missing", async () => {
+    bench = await makeBench();
+    bench.world.set(
+      URL_,
+      page(`${filler}<p>Only students of the 2027 batch can apply.</p><p>Minimum 7 CGPA.</p>`),
+    );
+    const late = await bench.call("check_eligibility", { job: URL_, graduation_year: 2029 });
+    expect(late.verdict).toBe("not_eligible");
+    expect(late.checks).toContainEqual(
+      expect.objectContaining({
+        result: "fails",
+        evidence: expect.stringContaining("2027 batch"),
+      }),
+    );
+    const open = await bench.call("check_eligibility", { job: URL_, graduation_year: 2027 });
+    expect(open.verdict).toBe("unclear");
+    expect(open.ask_user_for).toContain("cgpa");
+  });
+
   it("is not needed: without it unclear fields stay unknown", async () => {
     bench = await makeBench({ env: { WEBCRAWLER_MODEL_URL: "http://127.0.0.1:9" } });
     bench.world.set(URL_, page(`${filler}<p>A stipend is paid. Skills: Python.</p>`));

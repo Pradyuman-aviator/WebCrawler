@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { type Bench, FakeModel, makeBench } from "./world.js";
+import { type Bench, FakeModel, makeBench, makeWorld } from "./world.js";
 
 let bench: Bench;
 afterEach(() => bench?.close());
@@ -242,5 +242,49 @@ describe("bad input", () => {
     const answer = await bench.call("find_jobs", { url: "https://a.test/careers" });
     expect(answer.isError).toBe(true);
     expect(answer.message).toContain("url");
+  });
+});
+
+describe("search_web", () => {
+  it("says plainly when no search engine is set", async () => {
+    bench = await makeBench();
+    expect(await bench.call("search_web", { query: "acme" })).toMatchObject({
+      status: "failed",
+      error: "not_configured",
+      next: expect.stringContaining("WEBCRAWLER_SEARXNG_URL"),
+    });
+  });
+
+  it("returns SearXNG's results, and never calls a broken engine 'empty'", async () => {
+    const engine = await makeWorld();
+    try {
+      bench = await makeBench({ env: { WEBCRAWLER_SEARXNG_URL: engine.origin } });
+      const answer = (body: object) => engine.set(`${engine.origin}/search`, JSON.stringify(body));
+      answer({
+        results: [
+          { url: "https://acme.test/", title: "Acme", content: "Tools" },
+          { url: "javascript:alert(1)", title: "Bad", content: null },
+        ],
+      });
+      expect(await bench.call("search_web", { query: "acme tools" })).toMatchObject({
+        status: "ok",
+        results: [{ title: "Acme", url: "https://acme.test/", snippet: "Tools" }],
+      });
+      expect(engine.seen[0]).toContain("q=acme+tools&format=json");
+      answer({ results: [], unresponsive_engines: [["bing", "timeout"]] });
+      expect(await bench.call("search_web", { query: "acme" })).toMatchObject({
+        status: "failed",
+        message: expect.stringContaining("bing"),
+      });
+      answer({ results: [], unresponsive_engines: [] });
+      expect(await bench.call("search_web", { query: "acme" })).toMatchObject({ status: "empty" });
+      engine.set(`${engine.origin}/search`, { status: 403, body: "no" });
+      expect(await bench.call("search_web", { query: "acme" })).toMatchObject({
+        status: "failed",
+        next: expect.stringContaining("search.formats"),
+      });
+    } finally {
+      await engine.close();
+    }
   });
 });

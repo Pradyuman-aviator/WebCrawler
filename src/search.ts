@@ -9,6 +9,8 @@ const Answer = z.object({
   results: z.array(
     z.object({ url: z.string(), title: z.string().nullish(), content: z.string().nullish() }),
   ),
+  /** Pairs of an engine's name and what went wrong with it. */
+  unresponsive_engines: z.array(z.array(z.string())).catch([]).default([]),
 });
 
 export const canSearch = (config: Config) => Boolean(config.SEARXNG_URL);
@@ -44,7 +46,14 @@ export async function searchWeb(config: Config, query: string, page = 1): Promis
   const parsed = Answer.safeParse(await response.json().catch(() => null));
   if (!parsed.success)
     throw new CrawlError("unreadable", "SearXNG did not return search results as JSON.");
-  return parsed.data.results
+  const { results, unresponsive_engines: silent } = parsed.data;
+  if (!results.length && silent.length)
+    throw new CrawlError(
+      "network",
+      `No search engine answered SearXNG (${silent.map((pair) => pair.join(": ")).join("; ")}).`,
+      "This does not mean there are no results. Try again later.",
+    );
+  return results
     .filter((hit) => /^https?:\/\//.test(hit.url))
     .map((hit) => ({
       title: clip(oneLine(hit.title ?? ""), 150),

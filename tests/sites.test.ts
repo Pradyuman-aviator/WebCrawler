@@ -316,3 +316,34 @@ describe("silent failures", () => {
     expect(await bench.call("find_jobs", { company: PAGE })).toMatchObject({ status: "empty" });
   });
 });
+
+describe("find_career_page", () => {
+  const home = (body: string) =>
+    `<html><head><title>Acme</title></head><body><h1>Acme</h1><p>${"We make tools that last. ".repeat(20)}</p>${body}</body></html>`;
+
+  it("follows the website's own link and hands find_jobs an address that works", async () => {
+    bench = await makeBench();
+    bench.world.set("https://acme.test/", home('<a href="/careers">Careers</a>'));
+    bench.world.set("https://acme.test/careers", listPage(someJobs(6)));
+    const found = await bench.call("find_career_page", { company: "Acme", website: "acme.test" });
+    expect(found).toMatchObject({
+      status: "ok",
+      careers_url: "https://acme.test/careers",
+      confidence: "verified",
+    });
+    expect(await bench.call("find_jobs", { company: found.careers_url })).toMatchObject({
+      status: "ok",
+      total: 6,
+    });
+    await bench.close();
+  });
+
+  it("does not make up an address when there is none", async () => {
+    bench = await makeBench();
+    bench.world.set("https://acme.test/", home('<a href="/about">About</a>'));
+    const none = await bench.call("find_career_page", { company: "Acme", website: "acme.test" });
+    expect(none).toMatchObject({ status: "failed", error: "not_found" });
+    expect(none.careers_url).toBeUndefined();
+    await bench.close();
+  });
+});
