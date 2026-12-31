@@ -3,7 +3,7 @@
   "files": {
     "includes": [
       "src/**",
-      "test/**",
+      "tests/**",
       "bench/**",
       "*.json",
       "*.ts",

@@ -15,7 +15,9 @@ const usable = await app.pages.load(at("/ok"), { render: "always" }).then(
   () => true,
   (error) => toCrawlError(error).code !== "not_configured",
 );
-beforeAll(() => void (world.seen.length = 0));
+beforeAll(() => {
+  world.seen.length = 0;
+});
 afterAll(async () => {
   await app.close();
   await world.close();
@@ -24,7 +26,10 @@ afterAll(async () => {
 describe.skipIf(!usable)("the browser", () => {
   it("renders a page made by a script, and only when it has to", async () => {
     const script = `const l=document.querySelector("#root");for(let i=0;i<30;i++)l.innerHTML+="<p>Backend Engineer number "+i+"</p>"`;
-    world.set(at("/app"), `<html><body><div id="root"></div><script src="/app.js"></script></body></html>`);
+    world.set(
+      at("/app"),
+      `<html><body><div id="root"></div><script src="/app.js"></script></body></html>`,
+    );
     world.set(at("/app.js"), { body: script, headers: { "content-type": "text/javascript" } });
     const page = await app.pages.load(at("/app"));
     expect(page.via).toBe("browser");
@@ -53,7 +58,12 @@ describe.skipIf(!usable)("the browser", () => {
   }, 60_000);
 
   it("reports a human check instead of passing it", async () => {
-    world.set(at("/check"), `<html><head><title>Just a moment...</title></head><body><script src="https://challenges.cloudflare.com/x.js"></script>Verify you are human</body></html>`);
-    await expect(app.pages.load(at("/check"), { render: "always" })).rejects.toMatchObject({ code: "needs_user" });
+    world.set(
+      at("/check"),
+      `<html><head><title>Just a moment...</title></head><body><script src="https://challenges.cloudflare.com/x.js"></script>Verify you are human</body></html>`,
+    );
+    await expect(app.pages.load(at("/check"), { render: "always" })).rejects.toMatchObject({
+      code: "needs_user",
+    });
   }, 60_000);
 });

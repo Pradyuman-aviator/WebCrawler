@@ -16,5 +16,5 @@
     "outDir": "dist",
     "noEmit": true
   },
-  "include": ["src", "test", "bench", "vitest.config.ts"]
+  "include": ["src", "tests", "bench", "vitest.config.ts"]
 }

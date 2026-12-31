@@ -3,7 +3,10 @@ import { type Bench, FakeModel, makeBench } from "./world.js";
 
 let bench: Bench;
 afterEach(() => bench?.close());
-const words = "We write about making small tools that last for many years and stay easy to repair at home. ".repeat(4);
+const words =
+  "We write about making small tools that last for many years and stay easy to repair at home. ".repeat(
+    4,
+  );
 const page = (title: string, body: string) =>
   `<html><head><title>${title}</title></head><body><main><h1>${title}</h1><p>${words}</p>${body}</main></body></html>`;
 
@@ -12,7 +15,10 @@ const site = (at: Bench, size: number) => {
   for (let i = 0; i < size; i += 1)
     at.world.set(
       `https://docs.test/p/${i}`,
-      page(`Page ${i}`, `<a href="/p/${i + 1}">next</a> <a href="/p/${i + 2}">after</a> <a href="https://other.test/x">out</a><a href="/file.pdf">file</a>`),
+      page(
+        `Page ${i}`,
+        `<a href="/p/${i + 1}">next</a> <a href="/p/${i + 2}">after</a> <a href="https://other.test/x">out</a><a href="/file.pdf">file</a>`,
+      ),
     );
 };
 const finished = async (at: Bench, id: string) => {
@@ -30,16 +36,29 @@ describe("crawl", () => {
     const { crawl_id } = await bench.call("crawl", { url: "https://docs.test/p/0", max_depth: 10 });
     const done = await finished(bench, crawl_id);
     // Pages 5 and 6 are linked but missing.
-    expect(done).toMatchObject({ status: "partial", state: "done", pages_read: 5, pages_failed: 2 });
-    expect(done.pages.map((row: { url: string }) => row.url).sort()).toEqual([0, 1, 2, 3, 4, 5, 6].map((i) => `https://docs.test/p/${i}`));
-    expect(bench.world.seen.some((line) => line.includes("other.test") || line.includes(".pdf"))).toBe(false);
+    expect(done).toMatchObject({
+      status: "partial",
+      state: "done",
+      pages_read: 5,
+      pages_failed: 2,
+    });
+    expect(done.pages.map((row: { url: string }) => row.url).sort()).toEqual(
+      [0, 1, 2, 3, 4, 5, 6].map((i) => `https://docs.test/p/${i}`),
+    );
+    expect(
+      bench.world.seen.some((line) => line.includes("other.test") || line.includes(".pdf")),
+    ).toBe(false);
     expect(new Set(bench.world.seen).size).toBe(bench.world.seen.length);
   });
 
   it("stops at the page limit and says so", async () => {
     bench = await makeBench();
     site(bench, 30);
-    const { crawl_id } = await bench.call("crawl", { url: "https://docs.test/p/0", max_pages: 4, max_depth: 10 });
+    const { crawl_id } = await bench.call("crawl", {
+      url: "https://docs.test/p/0",
+      max_pages: 4,
+      max_depth: 10,
+    });
     const done = await finished(bench, crawl_id);
     expect(done.pages_read).toBe(4);
     expect(done.message).toContain("limit of 4");
@@ -49,10 +68,18 @@ describe("crawl", () => {
     bench = await makeBench();
     site(bench, 3);
     bench.world.set("https://docs.test/robots.txt", "User-agent: *\nDisallow: /p/1");
-    const some = await finished(bench, (await bench.call("crawl", { url: "https://docs.test/p/0" })).crawl_id);
-    expect(some.pages.find((row: { url: string }) => row.url.endsWith("/p/1"))).toMatchObject({ status: "failed" });
+    const some = await finished(
+      bench,
+      (await bench.call("crawl", { url: "https://docs.test/p/0" })).crawl_id,
+    );
+    expect(some.pages.find((row: { url: string }) => row.url.endsWith("/p/1"))).toMatchObject({
+      status: "failed",
+    });
     expect(bench.world.seen).not.toContain("GET https://docs.test/p/1");
-    const none = await finished(bench, (await bench.call("crawl", { url: "https://gone.test/" })).crawl_id);
+    const none = await finished(
+      bench,
+      (await bench.call("crawl", { url: "https://gone.test/" })).crawl_id,
+    );
     expect(none).toMatchObject({ status: "failed", state: "failed", pages_read: 0 });
   });
 });
@@ -62,24 +89,43 @@ describe("map", () => {
     bench = await makeBench();
     const { world } = bench;
     world.set("https://acme.test/robots.txt", "Sitemap: https://acme.test/maps.xml");
-    world.set("https://acme.test/maps.xml", `<?xml version="1.0"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><sitemap><loc>https://acme.test/a.xml</loc></sitemap></sitemapindex>`);
-    world.set("https://acme.test/a.xml", `<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://acme.test/pricing</loc></url><url><loc>https://acme.test/team/open-roles</loc></url></urlset>`);
-    world.set("https://acme.test/", page("Acme", '<a href="/contact">Contact</a><a href="https://else.test/">Else</a>'));
+    world.set(
+      "https://acme.test/maps.xml",
+      `<?xml version="1.0"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><sitemap><loc>https://acme.test/a.xml</loc></sitemap></sitemapindex>`,
+    );
+    world.set(
+      "https://acme.test/a.xml",
+      `<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://acme.test/pricing</loc></url><url><loc>https://acme.test/team/open-roles</loc></url></urlset>`,
+    );
+    world.set(
+      "https://acme.test/",
+      page("Acme", '<a href="/contact">Contact</a><a href="https://else.test/">Else</a>'),
+    );
     const all = await bench.call("map", { url: "https://acme.test/" });
-    expect(all.urls).toEqual(["https://acme.test/pricing", "https://acme.test/team/open-roles", "https://acme.test/contact"]);
+    expect(all.urls).toEqual([
+      "https://acme.test/pricing",
+      "https://acme.test/team/open-roles",
+      "https://acme.test/contact",
+    ]);
     expect(all.found_in).toEqual(["sitemap", "links"]);
-    expect((await bench.call("map", { url: "https://acme.test/", search: "roles" })).urls).toEqual(["https://acme.test/team/open-roles"]);
+    expect((await bench.call("map", { url: "https://acme.test/", search: "roles" })).urls).toEqual([
+      "https://acme.test/team/open-roles",
+    ]);
   });
   it("fails plainly when the site cannot be read", async () => {
     bench = await makeBench();
-    expect(await bench.call("map", { url: "https://gone.test/" })).toMatchObject({ status: "failed", isError: true });
+    expect(await bench.call("map", { url: "https://gone.test/" })).toMatchObject({
+      status: "failed",
+      isError: true,
+    });
   });
 });
 
 describe("batch_scrape", () => {
   it("reads what it can, names what it cannot, and stays small", async () => {
     bench = await makeBench();
-    for (let i = 0; i < 9; i += 1) bench.world.set(`https://a.test/${i}`, page(`P${i}`, `<p>${words.repeat(20)}</p>`));
+    for (let i = 0; i < 9; i += 1)
+      bench.world.set(`https://a.test/${i}`, page(`P${i}`, `<p>${words.repeat(20)}</p>`));
     const urls = Array.from({ length: 10 }, (_, i) => `https://a.test/${i}`);
     const result = await bench.call("batch_scrape", { urls });
     expect(result).toMatchObject({ status: "partial" });
@@ -99,7 +145,10 @@ describe("extract", () => {
     }));
     bench = await makeBench({ model });
     bench.world.set(url, page("Kettle", body));
-    const result = await bench.call("extract", { url, fields: ["price", "author", "weight", "colour", "ships from", "warranty"] });
+    const result = await bench.call("extract", {
+      url,
+      fields: ["price", "author", "weight", "colour", "ships from", "warranty"],
+    });
     expect(result).toMatchObject({
       status: "partial",
       unknown: ["warranty"],
@@ -129,9 +178,19 @@ describe("watched pages", () => {
     expect(await bench.call("monitor", { url })).toMatchObject({ state: "first" });
     expect(await bench.call("monitor", { url })).toMatchObject({ state: "same" });
     bench.world.set(url, page("News", "<p>Doors open at ten.</p>"));
-    expect(await bench.call("monitor", { url })).toMatchObject({ state: "changed", added: ["Doors open at ten."], removed: ["Doors open at nine."] });
-    expect(await bench.call("diff", { url })).toMatchObject({ status: "ok", added: ["Doors open at ten."] });
-    bench.world.set(url, "<html><body><p>Something went wrong, sorry about that. Try again.</p></body></html>");
+    expect(await bench.call("monitor", { url })).toMatchObject({
+      state: "changed",
+      added: ["Doors open at ten."],
+      removed: ["Doors open at nine."],
+    });
+    expect(await bench.call("diff", { url })).toMatchObject({
+      status: "ok",
+      added: ["Doors open at ten."],
+    });
+    bench.world.set(
+      url,
+      "<html><body><p>Something went wrong, sorry about that. Try again.</p></body></html>",
+    );
     expect(await bench.call("monitor", { url })).toMatchObject({ status: "suspicious" });
     bench.world.set(url, { status: 503 });
     expect(await bench.call("monitor", { url })).toMatchObject({ status: "failed" });
@@ -145,8 +204,14 @@ describe("watched pages", () => {
 describe("verify", () => {
   it("finds words across tags and denies the rest, hidden text included", async () => {
     bench = await makeBench();
-    bench.world.set("https://a.test/", page("A", '<p>Founded in <b>1998</b> in Pune.</p><p style="display:none">Won an award</p>'));
-    const { results, status } = await bench.call("verify", { url: "https://a.test/", quotes: ["founded in 1998 in pune", "Won an award"] });
+    bench.world.set(
+      "https://a.test/",
+      page("A", '<p>Founded in <b>1998</b> in Pune.</p><p style="display:none">Won an award</p>'),
+    );
+    const { results, status } = await bench.call("verify", {
+      url: "https://a.test/",
+      quotes: ["founded in 1998 in pune", "Won an award"],
+    });
     expect(status).toBe("partial");
     expect(results.map((row: { found: boolean }) => row.found)).toEqual([true, false]);
   });

@@ -14,7 +14,9 @@ const change = (body: string) => {
   bench.app.db.prepare("DELETE FROM pages").run();
 };
 const versions = async () =>
-  bench.app.jobs.profiles.versions((await bench.app.jobs.resolve(PAGE)).id).map((p) => `${p.version}:${p.state}`);
+  bench.app.jobs.profiles
+    .versions((await bench.app.jobs.resolve(PAGE)).id)
+    .map((p) => `${p.version}:${p.state}`);
 
 describe("job lists without a feed", () => {
   it.each(["cards", "table"] as const)("reads titles, places and links from %s", async (layout) => {
@@ -23,17 +25,35 @@ describe("job lists without a feed", () => {
     const result = await bench.call("find_jobs", { company: PAGE, limit: 20 });
     expect(result).toMatchObject({ status: "ok", total: 12 });
     expect(result.jobs).toContainEqual(
-      expect.objectContaining({ title: "Backend Engineer 1", location: "Bengaluru", url: "https://acme.test/careers/job-0" }),
+      expect.objectContaining({
+        title: "Backend Engineer 1",
+        location: "Bengaluru",
+        url: "https://acme.test/careers/job-0",
+      }),
     );
   });
 
   it("finds a job board address inside the page's own data", async () => {
     bench = await makeBench();
-    const apply = (id: string) => `&quot;applyUrl&quot;:&quot;https://jobs.ashbyhq.com/acme/${id}/application&quot;`;
-    bench.world.set(PAGE, `<html><body><h1>Careers</h1><p>${"Work with us on things. ".repeat(20)}</p><x-island props="{${apply("a1")},${apply("a2")}}"></x-island></body></html>`);
+    const apply = (id: string) =>
+      `&quot;applyUrl&quot;:&quot;https://jobs.ashbyhq.com/acme/${id}/application&quot;`;
+    bench.world.set(
+      PAGE,
+      `<html><body><h1>Careers</h1><p>${"Work with us on things. ".repeat(20)}</p><x-island props="{${apply("a1")},${apply("a2")}}"></x-island></body></html>`,
+    );
     bench.world.set(
       "https://api.ashbyhq.com/posting-api/job-board/acme",
-      JSON.stringify({ jobs: [{ id: "a1", title: "Engineer", jobUrl: "https://jobs.ashbyhq.com/acme/a1", applyUrl: "https://jobs.ashbyhq.com/acme/a1/application", descriptionPlain: "Text" }] }),
+      JSON.stringify({
+        jobs: [
+          {
+            id: "a1",
+            title: "Engineer",
+            jobUrl: "https://jobs.ashbyhq.com/acme/a1",
+            applyUrl: "https://jobs.ashbyhq.com/acme/a1/application",
+            descriptionPlain: "Text",
+          },
+        ],
+      }),
     );
     const result = await bench.call("find_jobs", { company: PAGE });
     expect(result.jobs[0].url).toBe("https://jobs.ashbyhq.com/acme/a1");
@@ -41,7 +61,11 @@ describe("job lists without a feed", () => {
 
   it("reads a list from data inside the page", async () => {
     bench = await makeBench();
-    const jobs = someJobs(3).map((job) => ({ title: job.title, slug: job.id, location: { name: job.place } }));
+    const jobs = someJobs(3).map((job) => ({
+      title: job.title,
+      slug: job.id,
+      location: { name: job.place },
+    }));
     bench.world.set(
       PAGE,
       `<html><body><h1>Careers</h1><p>${"Some words about the company. ".repeat(20)}</p><a href="/jobs/job-0">Newest</a>
@@ -49,13 +73,18 @@ describe("job lists without a feed", () => {
     );
     const result = await bench.call("find_jobs", { company: PAGE });
     expect(result.jobs.map((job: { url: string }) => job.url).sort()).toEqual([
-      "https://acme.test/jobs/job-0", "https://acme.test/jobs/job-1", "https://acme.test/jobs/job-2",
+      "https://acme.test/jobs/job-0",
+      "https://acme.test/jobs/job-1",
+      "https://acme.test/jobs/job-2",
     ]);
   });
 
   it("follows the next page and reports a list that is shorter than stated", async () => {
     bench = await makeBench();
-    const withNext = listPage(someJobs(5)).replace("<footer>", '<p>12 open positions</p><a rel="next" href="/careers?page=2">Next</a><footer>');
+    const withNext = listPage(someJobs(5)).replace(
+      "<footer>",
+      '<p>12 open positions</p><a rel="next" href="/careers?page=2">Next</a><footer>',
+    );
     bench.world.set(PAGE, withNext);
     bench.world.set(`${PAGE}?page=2`, listPage(someJobs(5, 5)));
     const result = await bench.call("find_jobs", { company: PAGE });
@@ -65,8 +94,13 @@ describe("job lists without a feed", () => {
 
   it("says so when jobs are listed without links", async () => {
     bench = await makeBench();
-    const items = someJobs(3).map((job) => `<div class="card"><h3 class="t">${job.title}</h3><button>Apply</button></div>`);
-    bench.world.set(PAGE, `<html><body><h1>Open positions</h1><p>${"We like people who care. ".repeat(20)}</p>${items.join("")}</body></html>`);
+    const items = someJobs(3).map(
+      (job) => `<div class="card"><h3 class="t">${job.title}</h3><button>Apply</button></div>`,
+    );
+    bench.world.set(
+      PAGE,
+      `<html><body><h1>Open positions</h1><p>${"We like people who care. ".repeat(20)}</p>${items.join("")}</body></html>`,
+    );
     const result = await bench.call("find_jobs", { company: PAGE });
     expect(result.total).toBe(3);
     expect(result.message).toContain("do not build links yourself");
@@ -76,8 +110,14 @@ describe("job lists without a feed", () => {
 
   it("reads roles that are buttons without links", async () => {
     bench = await makeBench();
-    const roles = ["Backend Engineer", "Data Scientist", "Talent Partner"].map((role) => `<li><button><span class="role">${role}</span><span class="team">Some Team</span></button></li>`);
-    bench.world.set("https://acme.test/careers", `<html><body><h1>Careers</h1><p>${"We like to work together on useful things for people. ".repeat(6)}</p><ul>${roles.join("")}</ul></body></html>`);
+    const roles = ["Backend Engineer", "Data Scientist", "Talent Partner"].map(
+      (role) =>
+        `<li><button><span class="role">${role}</span><span class="team">Some Team</span></button></li>`,
+    );
+    bench.world.set(
+      "https://acme.test/careers",
+      `<html><body><h1>Careers</h1><p>${"We like to work together on useful things for people. ".repeat(6)}</p><ul>${roles.join("")}</ul></body></html>`,
+    );
     const result = await bench.call("find_jobs", { company: "https://acme.test/careers" });
     expect(result).toMatchObject({ total: 3 });
     expect(result.message).toContain("do not build links");
@@ -85,9 +125,17 @@ describe("job lists without a feed", () => {
 
   it("does not take staff or blog posts for openings", async () => {
     bench = await makeBench();
-    const people = ["Senior Engineer", "Sales Manager", "Data Scientist"].map((role) => `<div><b>Some Person</b><p class="role">${role}</p></div>`);
-    bench.world.set("https://acme.test/team", `<html><body><h1>Our team</h1><p>${"We are a friendly group. ".repeat(20)}</p>${people.join("")}</body></html>`);
-    expect(await bench.call("find_jobs", { company: "https://acme.test/team" })).toMatchObject({ status: "failed", total: 0 });
+    const people = ["Senior Engineer", "Sales Manager", "Data Scientist"].map(
+      (role) => `<div><b>Some Person</b><p class="role">${role}</p></div>`,
+    );
+    bench.world.set(
+      "https://acme.test/team",
+      `<html><body><h1>Our team</h1><p>${"We are a friendly group. ".repeat(20)}</p>${people.join("")}</body></html>`,
+    );
+    expect(await bench.call("find_jobs", { company: "https://acme.test/team" })).toMatchObject({
+      status: "failed",
+      total: 0,
+    });
   });
 });
 
@@ -127,19 +175,34 @@ describe("layout changes", () => {
     bench = await makeBench();
     change(listPage(someJobs(12)));
     await read();
-    change(`<html><body><h1>Acme</h1><p>${"This page is being rebuilt, come back soon. ".repeat(20)}</p></body></html>`);
+    change(
+      `<html><body><h1>Acme</h1><p>${"This page is being rebuilt, come back soon. ".repeat(20)}</p></body></html>`,
+    );
     expect(await read()).toMatchObject({ status: "failed" });
     expect(bench.app.jobs.search({}).length).toBe(12);
   });
 
   it("lets the model pick the list when titles are in another language", async () => {
-    const titles = ["Sachbearbeiter Einkauf", "Kfz-Mechatroniker Werkstatt", "Lagerist Nachtschicht"];
+    const titles = [
+      "Sachbearbeiter Einkauf",
+      "Kfz-Mechatroniker Werkstatt",
+      "Lagerist Nachtschicht",
+    ];
     const model = new FakeModel(({ page }) => ({
-      group: Number(page.split("\n").find((line) => line.includes("Lagerist"))?.match(/\d+/)?.[0]),
+      group: Number(
+        page
+          .split("\n")
+          .find((line) => line.includes("Lagerist"))
+          ?.match(/\d+/)?.[0],
+      ),
     }));
     bench = await makeBench({ model });
-    const rows = titles.map((title, i) => `<li><a class="t" href="/stellen/${i}">${title}</a></li>`);
-    change(`<html><body><h1>Karriere</h1><p>${"Wir freuen uns auf dich in unserem Haus. ".repeat(20)}</p><ul>${rows.join("")}</ul></body></html>`);
+    const rows = titles.map(
+      (title, i) => `<li><a class="t" href="/stellen/${i}">${title}</a></li>`,
+    );
+    change(
+      `<html><body><h1>Karriere</h1><p>${"Wir freuen uns auf dich in unserem Haus. ".repeat(20)}</p><ul>${rows.join("")}</ul></body></html>`,
+    );
     const result = await read();
     expect(result).toMatchObject({ status: "ok", count: 3 });
     expect(bench.app.jobs.profiles.versions(result.source.id)[0]!.origin).toBe("model");
@@ -150,25 +213,44 @@ describe("silent failures", () => {
   it("calls a list that suddenly empties suspicious and closes nothing", async () => {
     bench = await makeBench();
     const feed = "https://boards-api.greenhouse.io/v1/boards/acme/jobs";
-    const jobs = someJobs(12).map((job, i) => ({ id: i + 1, title: job.title, absolute_url: `https://job-boards.greenhouse.io/acme/jobs/${i + 1}`, content: "Work" }));
+    const jobs = someJobs(12).map((job, i) => ({
+      id: i + 1,
+      title: job.title,
+      absolute_url: `https://job-boards.greenhouse.io/acme/jobs/${i + 1}`,
+      content: "Work",
+    }));
     bench.world.set(feed, JSON.stringify({ jobs }));
     const board = "https://job-boards.greenhouse.io/acme";
-    expect(await bench.call("find_jobs", { company: board })).toMatchObject({ status: "ok", total: 12 });
+    expect(await bench.call("find_jobs", { company: board })).toMatchObject({
+      status: "ok",
+      total: 12,
+    });
     bench.world.set(feed, JSON.stringify({ jobs: [] }));
     const source = await bench.app.jobs.resolve(board);
     expect(await bench.app.jobs.read(source)).toMatchObject({ status: "suspicious" });
     expect(bench.app.jobs.search({}).length).toBe(12);
     bench.world.set(feed, JSON.stringify({ jobs: jobs.slice(0, 2) }));
-    expect(await bench.app.jobs.read(await bench.app.jobs.resolve(board))).toMatchObject({ status: "suspicious" });
+    expect(await bench.app.jobs.read(await bench.app.jobs.resolve(board))).toMatchObject({
+      status: "suspicious",
+    });
     expect(bench.app.jobs.search({}).length).toBe(12);
   });
 
   it("never says 'no jobs' for a page it could not understand", async () => {
     bench = await makeBench();
-    bench.world.set(PAGE, `<html><body><h1>Careers</h1><p>${"We are always happy to talk. ".repeat(20)}</p></body></html>`);
-    expect(await bench.call("find_jobs", { company: PAGE })).toMatchObject({ status: "failed", total: 0 });
+    bench.world.set(
+      PAGE,
+      `<html><body><h1>Careers</h1><p>${"We are always happy to talk. ".repeat(20)}</p></body></html>`,
+    );
+    expect(await bench.call("find_jobs", { company: PAGE })).toMatchObject({
+      status: "failed",
+      total: 0,
+    });
     bench.app.db.prepare("DELETE FROM pages").run();
-    bench.world.set(PAGE, `<html><body><h1>Careers</h1><p>${"We are always happy to talk. ".repeat(20)}</p><p>There are currently no open positions.</p></body></html>`);
+    bench.world.set(
+      PAGE,
+      `<html><body><h1>Careers</h1><p>${"We are always happy to talk. ".repeat(20)}</p><p>There are currently no open positions.</p></body></html>`,
+    );
     expect(await bench.call("find_jobs", { company: PAGE })).toMatchObject({ status: "empty" });
   });
 });
