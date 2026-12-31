@@ -53,6 +53,7 @@ export class LocalBrowser implements Browser {
         if (problem instanceof CrawlError && isMain(route, page)) refused = problem;
         return route.abort();
       });
+      await page.addInitScript(noForms);
       page.on("popup", (popup) => void popup.close());
       page.on("dialog", (dialog) => void dialog.dismiss());
       const answer = await page
@@ -175,6 +176,13 @@ async function pressMore(page: Page): Promise<boolean> {
   }
   await settle(page);
   return (await page.evaluate(() => document.body.innerHTML.length)) > before;
+}
+
+/** Forms do nothing. The routes block one that is sent another way. */
+function noForms(): void {
+  HTMLFormElement.prototype.submit = () => {};
+  HTMLFormElement.prototype.requestSubmit = () => {};
+  addEventListener("submit", (event) => event.preventDefault(), true);
 }
 
 /** The page as HTML, with open shadow roots written out as normal content. */
