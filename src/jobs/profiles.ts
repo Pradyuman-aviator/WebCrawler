@@ -208,9 +208,12 @@ function wrongWith(jobs: RawJob[], examples: Example[], usual: number): string |
   if (!jobs.length) return "no jobs were found";
   if (usual >= 10 && jobs.length < usual * 0.4)
     return `only ${jobs.length} of about ${Math.round(usual)} jobs were found`;
-  if (!missing(jobs, examples)) return null;
   const titled = jobs.filter((job) => looksLikeTitle(job.title)).length;
-  return titled >= jobs.length * 0.5 ? null : "the text found does not look like job titles";
+  const names = new Set(jobs.map((job) => flat(job.title)));
+  const known = examples.filter((item) => names.has(flat(item.title))).length;
+  return titled >= jobs.length * 0.5 || (known > 0 && known >= examples.length * 0.5)
+    ? null
+    : "the text found does not look like job titles";
 }
 
 /** New rules must find at least half of the known jobs again. */

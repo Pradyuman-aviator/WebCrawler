@@ -5,7 +5,7 @@
  */
 import * as cheerio from "cheerio";
 import { z } from "zod";
-import { safeUrl } from "../content.js";
+import { safeUrl, visibleText } from "../content.js";
 import type { Page } from "../pages.js";
 import { flat, htmlToText, oneLine, toIsoDate } from "../text.js";
 import { canonicalUrl } from "./address.js";
@@ -245,11 +245,12 @@ export function proposeRules(page: Page): Proposal[] {
       return { rules, jobs, score: rate(page, jobs) };
     })
     .filter(({ score }) => score > 0)
-    .sort(
-      (a, b) =>
-        b.score - a.score || JSON.stringify(a.rules).length - JSON.stringify(b.rules).length,
-    );
+    .sort((a, b) => b.score - a.score || vagueness(a.rules) - vagueness(b.rules));
 }
+
+/** On a tie a named element beats a bare tag, and a short path a long one. */
+const vagueness = (rules: Rules) =>
+  rules.kind === "data" ? 0 : (rules.title.includes(".") ? 0 : 1000) + rules.title.length;
 
 const JOB_LINK =
   /job|career|position|opening|role|vacanc|apply|hiring|requisition|posting|opportunit/i;
@@ -267,7 +268,7 @@ function rate(page: Page, jobs: RawJob[]): number {
   if (good < 0.5) return 0;
   if (distinct >= Math.max(1, jobs.length * 0.7)) return jobs.length * good + distinct;
   // Titles without links may be the staff, so the page must speak of openings.
-  const text = oneLine(domOf(page)("body").text());
+  const text = visibleText(page.body);
   const asksToApply = (text.match(/\bapply\b/gi)?.length ?? 0) >= Math.min(jobs.length, 3);
   return jobs.length >= 2 && LIST_PAGE.test(text) && asksToApply ? jobs.length * good * 0.5 : 0;
 }
