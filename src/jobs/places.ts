@@ -109,7 +109,8 @@ const REGIONS: Record<string, RegExp> = {
   americas: /\b(americas|north america)\b/i,
 };
 const APAC = new Set("IN SG JP KR CN TW HK AU NZ PH VN TH MY ID BD PK LK NP".split(" "));
-export const isRemote = (text: string) => /\b(remote|work from home|wfh|distributed)\b/i.test(text);
+export const isRemote = (text: string) =>
+  /\b(remote|work from home|wfh|distributed|worldwide|anywhere)\b/i.test(text);
 
 export type PlaceMatch = "yes" | "no" | "unknown";
 /** Whether a location covers a country. "no" needs another place by name. */

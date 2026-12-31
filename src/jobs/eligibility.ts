@@ -144,7 +144,17 @@ function study(post: Post, person: Person): Check {
   const wanted = Object.entries(FAMILIES).filter(([, words]) => words.test(asked.excerpt));
   if (!person.branch)
     return check(name, "unclear", "Names a field of study.", asked.excerpt, "branch");
-  if (!wanted.length && /engineering/i.test(asked.excerpt))
+  // "A computer science or engineering degree" is open to every engineer.
+  const anyEngineer = /\bengineering\b/i.test(
+    asked.excerpt.replace(
+      /\b(?:computer|software|electrical|electronics?|mechanical|civil|data)(?: science)?(?: and \w+)? engineering\b/gi,
+      "",
+    ),
+  );
+  const engineer =
+    /engineer/i.test(person.branch) ||
+    ["electronics", "mechanical", "civil"].some((name) => FAMILIES[name]!.test(person.branch!));
+  if (anyEngineer && (!wanted.length || engineer))
     return /engineer/i.test(person.branch) ||
       Object.values(FAMILIES).some((words) => words.test(person.branch!))
       ? check(
@@ -216,7 +226,7 @@ function backlogs(post: Post, person: Person): Check | null {
 }
 
 const LIMITED =
-  /\b(?:must (?:be (?:based|located|residing|a resident)|reside|live)|only (?:open to|considering|accept\w*|hir\w+)|(?:open|available) only to|residents? of|(?:candidates?|applicants?) (?:must be )?(?:based|located|residing) in|not (?:open|available) to (?:candidates|applicants))\b[^.\n]{0,100}/gi;
+  /\b(?:must (?:be (?:based|located|residing|a resident)|reside|live)|only (?:open to|considering|accept\w*|hir\w+)|(?:open|available) only to|residents? of|(?:candidates?|applicants?) must be (?:based|located|residing) in|not (?:open|available) to (?:candidates|applicants))\b[^.\n]{0,100}/gi;
 function place(post: Post, person: Person): Check {
   const name = "location";
   const where = post.location.trim();
@@ -233,6 +243,8 @@ function place(post: Post, person: Person): Check {
   if (code)
     for (const match of post.description.matchAll(LIMITED)) {
       const evidence = excerptAt(post.description, match.index, match[0].length);
+      // "The salary range is for residents of the United States only" limits no one.
+      if (/\b(?:salary|pay|compensation|benefits?|bonus|equity)\b/i.test(evidence)) continue;
       const named = countriesIn(match[0]);
       if (
         named.size &&
@@ -242,22 +254,33 @@ function place(post: Post, person: Person): Check {
       )
         return check(
           name,
-          failsUnless(evidence),
+          // Someone ready to move is only stopped by a missing right to work.
+          person.can_relocate && !/\b(?:rights?|authori[sz]\w+|citizens?|visa)\b/i.test(evidence)
+            ? "unclear"
+            : failsUnless(evidence),
           `Limited to another country. Given: ${country}.`,
           evidence,
         );
     }
   if (!where) return check(name, "not_stated", "No place is stated.");
   const fit = code ? covers(where, country) : "unknown";
+  const remote =
+    isRemote(`${where} ${post.title}`) ||
+    /\b(?:(?:fully|100%|open to|or) remote|remote[- ]first (?:role|position|job)|LI-Remote)\b|#\s?remote\b/i.test(
+      post.description,
+    );
   const inCity = person.city ? matchesPlace(where, person.city) : false;
-  if (inCity || (fit === "yes" && (isRemote(where) || !person.city || person.can_relocate)))
+  if (inCity || (fit === "yes" && (remote || !person.city || person.can_relocate)))
     return check(name, "meets", `Listed for ${where}.`, where);
+  // "India" alone names no city to move to.
+  const wide = where.split(/[;,/|]| or | and /).some((part) => code && countryCode(part) === code);
+  const cities = where.split(/[;|]| or | and /).every((part) => part.includes(","));
   if (fit === "yes")
-    return person.can_relocate === false && countriesIn(where).size > 0
+    return person.can_relocate === false && (cities || !wide)
       ? check(name, "fails", `On site in ${where}, and moving is ruled out.`, where)
       : check(name, "unclear", `Listed for ${where}, not ${person.city}.`, where, "can_relocate");
   if (fit === "no")
-    return person.can_relocate === false && !isRemote(where)
+    return person.can_relocate === false && !remote
       ? check(name, "fails", `On site in ${where}, and moving is ruled out.`, where)
       : check(
           name,
