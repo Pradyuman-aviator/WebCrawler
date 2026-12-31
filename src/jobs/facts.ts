@@ -56,37 +56,54 @@ export function readBatches(
 }
 
 /** The years of experience asked of the applicant; the strictest line wins. */
+const NUMBERS = "zero one two three four five six seven eight nine ten".split(" ");
+const WORD_YEARS = new RegExp(
+  `\\b(?:${NUMBERS.slice(1).join("|")})\\b(?=\\s*(?:\\+|plus|(?:or|and) (?:more|above)|(?:to|-|–) \\w+)?\\s*(?:years?|yrs?)\\b)`,
+  "gi",
+);
 export function readYears(
   text: string,
 ): { min: number; max: number | null; excerpt: string } | null {
+  const digits = text.replace(WORD_YEARS, (word) =>
+    String(NUMBERS.indexOf(word.toLowerCase())).padEnd(word.length),
+  );
   const pattern =
-    /\b(?:minimum(?: of)?|at least|over|around)?\s*(\d{1,2})(?:\.\d)?\s*(?:\+|plus)?\s*(?:(?:-|–|to)\s*(\d{1,2})\s*\+?\s*)?(?:years?|yrs?)\b(?!\s*(?:old|ago|contract|bond|degree|program))([^.\n]{0,80})/gi;
+    /(?<![\d$₹€£]|\d\.)(\d{1,2}(?:\.\d)?)\s*(months?\b|years?\b(?=\s*(?:-|–|—|to)\s*\d))?\s*(?:\+|plus\b|(?:or|and) (?:more|above)\b)?\s*(?:(?:-|–|—|to)\s*(\d{1,2})\s*\+?\s*)?(?:years?|yrs?)\b(?!\s*(?:old|ago|contract|bond|degree|program))(?=([^.\n]{0,80}))/gi;
   let best: { min: number; max: number | null; excerpt: string } | null = null;
-  for (const match of text.matchAll(pattern)) {
+  for (const match of digits.matchAll(pattern)) {
     // Only the same sentence counts. The one before is about something else.
     const lead =
-      text
+      digits
         .slice(Math.max(0, match.index - 70), match.index)
         .split(/[.;\n]/)
         .at(-1) ?? "";
-    const around = lead + match[0];
+    const around = lead + match[0] + match[4];
     if (
-      !/experience|exp\b|working|hands[- ]on|expertise|proficien\w+|must[- ]have|building|professional|industry|software|engineering|development|years? (?:in|of|with|as)\b/i.test(
+      !/experience|exp\b|working|hands[- ]on|expertise|proficien\w+|must[- ]have|building|professional|industry|software|engineering|development|years? (?:in|of|with|as)\b|years? \w+ing\b/i.test(
         around,
       )
     )
       continue;
-    if (/\b(we have|we've|founded|for over|past|last|within)\b/i.test(around.slice(0, 90)))
+    if (
+      /\b(?:we have|we've|founded)\b|\b(?:past|last|next|within|for over)(?: the)?\s*$/i.test(lead)
+    )
       continue;
-    // A bonus line does not set the minimum.
-    if (/\b(?:preferred|nice to have|a plus|bonus|ideally)\b/i.test(around)) continue;
-    const min = Number(match[1]);
+    // "Acme spent eight years building" is about the company.
+    if (/\bspent\s*$/i.test(lead) && !/\b(?:you|who|have|has)\b/i.test(lead)) continue;
+    // A bonus line does not set the minimum, nor does one for a higher level.
+    // "5 years in sales, ideally in software" still asks for the years.
+    const clause = lead + match[0] + match[4]!.split(/[,;([]/)[0];
+    if (/\b(?:preferred|nice to have|a plus|bonus|ideally)\b/i.test(clause)) continue;
+    if (/\bfor (?:the )?(?:\w+ ){0,2}(?:candidates?|levels?|roles?|positions?)\b/i.test(lead))
+      continue;
+    // "6 months to 3 years" starts below one year.
+    const min = /^m/i.test(match[2] ?? "") ? 0 : Number(match[1]);
     if (min > 20) continue;
     if (!best || min > best.min)
       best = {
         min,
-        max: match[2] ? Number(match[2]) : null,
-        excerpt: excerptAt(text, text.indexOf(match[1]!, match.index), 1),
+        max: match[3] ? Number(match[3]) : null,
+        excerpt: excerptAt(text, match.index, match[0].length),
       };
   }
   return best;
@@ -125,11 +142,19 @@ export function readPay(text: string): Pay[] {
   const out: Pay[] = [];
   for (const match of text.matchAll(PAY)) {
     const [, sign = "", a = "", au, , b, bu, after = ""] = match;
-    const lead =
+    const own =
       text
         .slice(Math.max(0, match.index - 60), match.index)
         .split(/[.\n]/)
         .at(-1) ?? "";
+    // An amount alone on its line is explained by the heading above it.
+    const lead = own.trim()
+      ? own
+      : (text
+          .slice(Math.max(0, match.index - 80), match.index)
+          .trimEnd()
+          .split("\n")
+          .at(-1) ?? "");
     const unit = au ?? bu;
     const low = scale(a, unit);
     const high = b ? scale(b, bu ?? unit) : low;
@@ -144,12 +169,16 @@ export function readPay(text: string): Pay[] {
             ? "hour"
             : /stipend/i.test(lead)
               ? "month"
-              : /\b(?:ctc|salary|base|compensation|annual|pay range)\b/i.test(lead + after)
+              : /\b(?:ctc|salary|base|compensation|annual|pay range)\b/i.test(`${lead} ${after}`)
                 ? "year"
                 : null;
     // "$50M raised" and "₹500 crore revenue" are not pay.
     if (!per || /^\s*(?:m|mn|bn|b|million|billion)\b/i.test(after)) continue;
-    if (/\b(?:revenue|funding|raised|valuation|arr|customers|savings|budget)\b/i.test(lead + after))
+    if (
+      /\b(?:revenue|funding|raised|valuation|arr|customers|savings|budget|contracts?|deals?|quota|worth|loans?)\b/i.test(
+        `${lead} ${after}`,
+      )
+    )
       continue;
     const code = sign.toLowerCase().replace(".", "");
     out.push({
@@ -279,7 +308,11 @@ export function readFacts(title: string, location: string, text: string): Record
   const years = readYears(text);
   if (years)
     facts.experience_years = stated(
-      years.max ? `${years.min}-${years.max}` : `${years.min}+`,
+      years.min === 0 && years.max
+        ? `up to ${years.max}`
+        : years.max
+          ? `${years.min}-${years.max}`
+          : `${years.min}+`,
       years.excerpt,
     );
   else
