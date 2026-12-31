@@ -7,6 +7,7 @@ import {
   findCareerPage,
   findJobs,
 } from "./jobs.js";
+import { batchScrape, crawl, crawlStatus, diff, extract, map, monitor, verify } from "./site.js";
 import type { Tool } from "./tool.js";
 import { scrape, searchWeb } from "./web.js";
 
@@ -20,6 +21,14 @@ export const TOOLS: Tool[] = [
   checkEligibility,
   extractQuestions,
   detectDuplicate,
+  batchScrape,
+  map,
+  crawl,
+  crawlStatus,
+  extract,
+  verify,
+  monitor,
+  diff,
 ];
 
 /** "all", "core", or names separated by commas. A wrong name is an error. */

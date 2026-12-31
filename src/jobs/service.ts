@@ -170,7 +170,17 @@ export class Jobs {
         diff: NO_DIFF,
       };
     }
-    this.remember(result, Date.now() - started);
+    const { status, message, strategy, count, diff } = result;
+    this.store.remember(result.source, {
+      status,
+      message,
+      strategy,
+      count,
+      added: diff.added.length,
+      changed: diff.changed.length,
+      closed: diff.closed.length,
+      ms: Date.now() - started,
+    });
     return { ...result, source: this.store.source(result.source.id) ?? result.source };
   }
 
@@ -340,43 +350,6 @@ export class Jobs {
     return { ...base, status: "ok", message: `Read ${count} jobs.`, diff };
   }
 
-  private remember(result: SourceRead, ms: number): void {
-    const { source, status, count, diff } = result;
-    const now = Date.now();
-    const good = status === "ok" || status === "empty" || status === "partial";
-    this.store.patchSource(source.id, {
-      health: status,
-      last_attempt_at: now,
-      last_error: good ? null : result.message,
-      failures_in_row: good ? 0 : source.failures_in_row + 1,
-      ...(result.strategy ? { strategy: result.strategy } : {}),
-      ...(good
-        ? {
-            last_success_at: now,
-            last_count: count,
-            usual_count:
-              source.usual_count === null ? count : source.usual_count * 0.7 + count * 0.3,
-          }
-        : {}),
-    });
-    this.store.db
-      .prepare(
-        "INSERT INTO checks(source_id,at,outcome,strategy,count,added,changed,closed,ms,message) VALUES (?,?,?,?,?,?,?,?,?,?)",
-      )
-      .run(
-        source.id,
-        now,
-        status,
-        result.strategy,
-        count,
-        diff.added.length,
-        diff.changed.length,
-        diff.closed.length,
-        ms,
-        result.message,
-      );
-  }
-
   /** Reads again only when the last good read is not recent. */
   async readIfStale(source: Source, query?: string): Promise<SourceRead> {
     const big = source.kind === "workday" && query;
@@ -402,16 +375,15 @@ export class Jobs {
     return worst ?? this.read(source, { max: 200 });
   }
 
-  /** Saved companies: watched ones are read again when they are due. */
+  /** Watched companies are read again when they are due. */
   async refreshSaved(limit: number, budgetMs: number): Promise<SourceRead[]> {
     const until = Date.now() + budgetMs;
-    const stale = Date.now() - 6 * 3_600_000;
     const due = this.store.db
       .prepare(
-        `SELECT * FROM sources WHERE watched=1 AND kind<>'page' AND COALESCE(last_attempt_at,0)<?
-         ORDER BY COALESCE(last_attempt_at,0) LIMIT ?`,
+        `SELECT * FROM sources WHERE watched=1 AND kind<>'page' AND COALESCE(next_check_at,0)<=?
+         ORDER BY COALESCE(next_check_at,0) LIMIT ?`,
       )
-      .all(stale, limit) as Source[];
+      .all(Date.now(), limit) as Source[];
     const reads: SourceRead[] = [];
     await Promise.all(
       Array.from({ length: 4 }, async () => {

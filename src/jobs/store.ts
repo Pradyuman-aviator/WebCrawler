@@ -3,10 +3,12 @@
  * wrong never closes a job: "could not check" is not "nothing open".
  */
 import { type Db, idFor, iso, sha } from "../db.js";
+import { interval } from "../schedule.js";
 import { companyKey, flat } from "../text.js";
 import { canonicalUrl, readJobAddress } from "./address.js";
 import type { RawJob, SourceKind } from "./types.js";
 
+const DAY = 86_400_000;
 export type Source = {
   id: string;
   kind: SourceKind;
@@ -60,6 +62,16 @@ export type Job = {
   closed_at: number | null;
 };
 
+export type Outcome = {
+  status: Exclude<Source["health"], "never">;
+  message: string;
+  ms: number;
+  strategy?: string | null;
+  count?: number;
+  added?: number;
+  changed?: number;
+  closed?: number;
+};
 export type Diff = { added: Job[]; changed: Job[]; closed: Job[]; unchanged: number };
 
 export class Store {
@@ -76,7 +88,7 @@ export class Store {
   sourcesOf(company: string): Source[] {
     return this.db
       .prepare(
-        "SELECT * FROM sources WHERE company_key=? ORDER BY last_success_at IS NULL, kind='site'",
+        "SELECT * FROM sources WHERE company_key=? AND kind<>'page' ORDER BY last_success_at IS NULL, kind='site'",
       )
       .all(companyKey(company)) as Source[];
   }
@@ -114,6 +126,98 @@ export class Store {
       .run({ ...changes, id });
   }
 
+  /** Watched sources whose time has come. A lease keeps other servers away. */
+  claimDue(limit: number, leaseMs: number): Source[] {
+    const now = Date.now();
+    return this.db
+      .prepare(
+        `UPDATE sources SET lease_until=? WHERE id IN (
+           SELECT id FROM sources WHERE watched=1 AND lease_until<? AND COALESCE(next_check_at,0)<=?
+           ORDER BY priority='high' DESC, COALESCE(next_check_at,0) LIMIT ?) RETURNING *`,
+      )
+      .all(now + leaseMs, now, now, limit) as Source[];
+  }
+
+  /** Writes down how a read went and when the next one is due. */
+  remember(source: Source, read: Outcome): void {
+    const now = Date.now();
+    const good = ["ok", "empty", "partial"].includes(read.status);
+    const count = read.count ?? 0;
+    const failures_in_row = good ? 0 : source.failures_in_row + 1;
+    const perDay = this.perDay(source);
+    this.patchSource(source.id, {
+      health: read.status,
+      last_attempt_at: now,
+      last_error: good ? null : read.message,
+      failures_in_row,
+      posts_per_day: perDay,
+      lease_until: 0,
+      next_check_at:
+        now +
+        interval(
+          { priority: source.priority, health: read.status, failures_in_row },
+          { perDay, count: good ? count : (source.last_count ?? 0) },
+        ),
+      ...(read.strategy ? { strategy: read.strategy } : {}),
+      ...(good
+        ? {
+            last_success_at: now,
+            last_count: count,
+            usual_count:
+              source.usual_count === null ? count : source.usual_count * 0.7 + count * 0.3,
+          }
+        : {}),
+    });
+    this.db
+      .prepare(
+        "INSERT INTO checks(source_id,at,outcome,strategy,count,added,changed,closed,ms,message) VALUES (?,?,?,?,?,?,?,?,?,?)",
+      )
+      .run(
+        source.id,
+        now,
+        read.status,
+        read.strategy ?? null,
+        count,
+        read.added ?? 0,
+        read.changed ?? 0,
+        read.closed ?? 0,
+        read.ms,
+        read.message,
+      );
+  }
+
+  /** New jobs, or page changes, per day over the last 60 days. */
+  private perDay(source: Source): number | null {
+    const now = Date.now();
+    const since = now - 60 * DAY;
+    if (source.kind === "page") {
+      const known = Math.min((now - source.added_at) / DAY, 60);
+      if (known < 2) return null;
+      const row = this.db
+        .prepare("SELECT COUNT(*) n FROM checks WHERE source_id=? AND at>? AND changed>0")
+        .get(source.id, since) as { n: number };
+      return row.n / known;
+    }
+    // Jobs that were there at the first read count only by their posting date.
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) n, COUNT(posted_at) dated,
+           SUM(posted_at IS NOT NULL AND posted_at>?) recent,
+           SUM(posted_at IS NULL AND first_seen_at>?) seen
+         FROM jobs WHERE source_id=?`,
+      )
+      .get(iso(since), Math.max(since, source.added_at + DAY), source.id) as {
+      n: number;
+      dated: number;
+      recent: number | null;
+      seen: number | null;
+    };
+    const days = row.dated ? 60 : Math.min((now - source.added_at) / DAY, 60);
+    if (!row.n && source.added_at > now - 2 * DAY) return null;
+    if (row.n && !row.dated && days < 2) return null;
+    return ((row.recent ?? 0) + (row.seen ?? 0)) / Math.max(days, 1);
+  }
+
   job(id: string): Job | undefined {
     return this.db.prepare("SELECT * FROM jobs WHERE id=?").get(id) as Job | undefined;
   }
@@ -131,7 +235,7 @@ export class Store {
   }
 
   keyOf(raw: RawJob, source: Pick<Source, "kind" | "token"> | null): string {
-    if (source && source.kind !== "site" && source.kind !== "rss" && raw.jobId)
+    if (source && source.kind !== "site" && raw.jobId)
       return `${source.kind}:${source.token}:${raw.jobId}`;
     if (raw.extra.linked === false && raw.jobId)
       return `list:${canonicalUrl(raw.url)}:${raw.jobId}`;

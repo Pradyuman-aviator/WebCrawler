@@ -141,7 +141,7 @@ export const findJobs = tool({
   },
 });
 
-const jobField = z.object({
+export const valueField = z.object({
   value: z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]).nullable(),
   confidence: z.enum(["verified", "stated", "conditional", "unclear", "unknown"]),
   evidence: z.string().nullable().optional().describe("The posting's own words."),
@@ -149,9 +149,10 @@ const jobField = z.object({
   source_url: z.string().optional(),
   at: z.string().optional(),
 });
-const compact = (field: Field): z.input<typeof jobField> => ({
+export const compact = (field: Field, method = false): z.input<typeof valueField> => ({
   value: typeof field.value === "string" ? clip(field.value, 200) : field.value,
   confidence: field.confidence,
+  ...(method ? { method: field.method } : {}),
   // Data that came as data is its own quote.
   ...(field.evidence === field.value || !field.evidence
     ? {}
@@ -176,7 +177,7 @@ export const extractJob = tool({
     job_id: z.string(),
     url: z.string(),
     apply_url: z.string(),
-    fields: z.record(z.string(), jobField),
+    fields: z.record(z.string(), valueField),
     unknown: z.array(z.string()).describe("Not stated in the posting. Do not guess these."),
     requirements: z
       .object({

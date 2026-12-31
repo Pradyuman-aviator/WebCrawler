@@ -1,5 +1,5 @@
 export type BoardKind = "greenhouse" | "lever" | "ashby" | "workday";
-export type SourceKind = BoardKind | "site" | "rss";
+export type SourceKind = BoardKind | "site" | "page";
 
 /** One opening as a source lists it, before anything is judged. */
 export type RawJob = {

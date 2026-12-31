@@ -33,6 +33,9 @@ export const envelope = {
   message: z.string().optional(),
   next: z.string().optional().describe("What to do next."),
 };
+export type Status = z.infer<typeof envelope.status>;
+/** Keeps a status a known word instead of any string. */
+export const is = (status: Status): Status => status;
 export const offset = z.int().min(0).default(0).describe("Start here to read more.");
 export const nextOffset = z
   .int()

@@ -4,6 +4,7 @@
  */
 import { lookup } from "node:dns";
 import { BlockList, isIP, type LookupFunction } from "node:net";
+import type { IHttpClient } from "@crawlee/types";
 import { RobotsTxtFile } from "@crawlee/utils";
 import { decodeBuffer } from "encoding-sniffer";
 import { Agent, type Dispatcher, fetch } from "undici";
@@ -66,6 +67,7 @@ export type Fetched = {
   status: number;
   type: string;
   body: string;
+  bytes: Buffer;
   etag: string | null;
   modified: string | null;
   ms: number;
@@ -179,6 +181,23 @@ export class Net {
       );
   }
 
+  /** The sitemaps robots.txt names, or the usual address. */
+  async sitemaps(url: URL): Promise<string[]> {
+    const named = (await this.robotsFor(url))?.getSitemaps() ?? [];
+    return named.length ? named : [new URL("/sitemap.xml", url).toString()];
+  }
+
+  /** Lets Crawlee's own readers use this same guarded way out. */
+  readonly client: IHttpClient = {
+    sendRequest: async (request) => {
+      const got = await this.get(request.url);
+      return new Response(new Uint8Array(got.bytes), {
+        status: got.status,
+        headers: { "content-type": got.type },
+      });
+    },
+  };
+
   /** Reserves the next slot in the database, so several servers share it. */
   private async turn(host: string): Promise<void> {
     const now = Date.now();
@@ -248,7 +267,7 @@ export class Net {
         return { location, page: empty(status) };
       }
       const type = response.headers.get("content-type") ?? "";
-      const body = await readLimited(response as unknown as Response, type);
+      const bytes = await readLimited(response as unknown as Response);
       this.record(url.host, Date.now() - started, status < 500);
       if (status === 429 || status === 503) {
         const wait = retryAfter(response.headers.get("retry-after"));
@@ -262,7 +281,8 @@ export class Net {
         page: {
           status,
           type,
-          body,
+          body: decode(bytes, type),
+          bytes,
           etag: response.headers.get("etag"),
           modified: response.headers.get("last-modified"),
         },
@@ -354,7 +374,14 @@ export class Net {
 const privateError = (host: string) =>
   new CrawlError("private_address", `${host} points to a private or local address.`);
 
-const empty = (status: number) => ({ status, type: "", body: "", etag: null, modified: null });
+const empty = (status: number) => ({
+  status,
+  type: "",
+  body: "",
+  bytes: Buffer.alloc(0),
+  etag: null,
+  modified: null,
+});
 
 function retryAfter(value: string | null): number | null {
   if (!value) return null;
@@ -363,7 +390,7 @@ function retryAfter(value: string | null): number | null {
   return Number.isFinite(ms) ? Math.max(ms, 1000) : null;
 }
 
-async function readLimited(response: Response, type: string): Promise<string> {
+async function readLimited(response: Response): Promise<Buffer> {
   const chunks: Uint8Array[] = [];
   let size = 0;
   if (response.body)
@@ -372,8 +399,12 @@ async function readLimited(response: Response, type: string): Promise<string> {
       if (size > MAX_BYTES) throw new CrawlError("too_large", "The page is larger than 25 MB.");
       chunks.push(chunk);
     }
+  return Buffer.concat(chunks);
+}
+
+function decode(bytes: Buffer, type: string): string {
   const charset = type.match(/charset=["']?([\w-]+)/i)?.[1];
-  return decodeBuffer(Buffer.concat(chunks), {
+  return decodeBuffer(bytes, {
     ...(charset ? { transportLayerEncodingLabel: charset } : {}),
     defaultEncoding: "utf-8",
   });
