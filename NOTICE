@@ -1,0 +1,8 @@
+WebCrawler
+Copyright 2026 The WebCrawler authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product is built on Crawlee (https://github.com/apify/crawlee),
+Copyright 2018 Apify Technologies s.r.o., licensed under the Apache License,
+Version 2.0. Crawlee is used as an unmodified npm dependency.
