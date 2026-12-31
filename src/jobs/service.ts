@@ -534,7 +534,8 @@ export class Jobs {
     return address.board && address.jobId ? { ...address.board, jobId: address.jobId, url } : null;
   }
 
-  private async fromPage(page: Page, known: Job | null): Promise<Extracted> {
+  /** What one loaded page says about a posting. */
+  async fromPage(page: Page, known: Job | null): Promise<Extracted> {
     const at = canonicalUrl(page.finalUrl);
     const postings = readPostings(page.body, page.finalUrl);
     const posting =

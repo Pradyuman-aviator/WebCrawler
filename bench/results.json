@@ -129,5 +129,132 @@
       "stripe.com: 248 of 717 (learned:html, complete: false)",
       "www.rubrik.com: 0 of 235 ( The site answered 403 (access refused).)"
     ]
+  },
+  "field_accuracy": {
+    "on": "2026-12-31",
+    "pages_not_read_from_the_feed": 24,
+    "page_fields": {
+      "checks": 96,
+      "percent_right": 94.8,
+      "wrong": 0,
+      "title": {
+        "right": 24,
+        "unknown": 0,
+        "wrong": 0
+      },
+      "company": {
+        "right": 24,
+        "unknown": 0,
+        "wrong": 0
+      },
+      "location": {
+        "right": 19,
+        "unknown": 5,
+        "wrong": 0
+      },
+      "posted_at": {
+        "right": 24,
+        "unknown": 0,
+        "wrong": 0
+      }
+    },
+    "first_labels": {
+      "checks": 78,
+      "percent_right": 100,
+      "wrong": 0
+    },
+    "second_labels": {
+      "checks": 78,
+      "percent_right": 100,
+      "wrong": 0
+    },
+    "experience_first": {
+      "right": 39,
+      "unknown": 0,
+      "wrong": 0
+    },
+    "pay_first": {
+      "right": 39,
+      "unknown": 0,
+      "wrong": 0
+    },
+    "experience_second": {
+      "right": 39,
+      "unknown": 0,
+      "wrong": 0
+    },
+    "pay_second": {
+      "right": 39,
+      "unknown": 0,
+      "wrong": 0
+    }
+  },
+  "duplicates": {
+    "on": "2026-12-31",
+    "second_set": {
+      "pairs_of_different_jobs": 17857,
+      "wrong_merges": 0
+    },
+    "as_listed": {
+      "same_job": {
+        "same": 39,
+        "review": 0,
+        "different": 0
+      },
+      "other_job": {
+        "same": 0,
+        "review": 52,
+        "different": 51642
+      },
+      "wrong_merges_with_equal_title_and_place": 0,
+      "precision_percent": 100,
+      "recall_percent": 100
+    },
+    "addresses_and_numbers_hidden": {
+      "same_job": {
+        "same": 33,
+        "review": 6,
+        "different": 0
+      },
+      "other_job": {
+        "same": 47,
+        "review": 213,
+        "different": 51434
+      },
+      "wrong_merges_with_equal_title_and_place": 46,
+      "precision_percent": 41.3,
+      "recall_percent": 84.6
+    }
+  },
+  "unsupported_claims": {
+    "on": "2026-12-31",
+    "postings": 710,
+    "pages": 39,
+    "questions_to_a_lying_model": 37,
+    "claims": 938,
+    "unsupported": 0
+  },
+  "eligibility": {
+    "on": "2026-12-31",
+    "first": {
+      "postings": 710,
+      "people": 3,
+      "verdicts": {
+        "not_eligible": 743,
+        "unclear": 1209,
+        "eligible": 178
+      },
+      "fails": 880
+    },
+    "second": {
+      "postings": 380,
+      "people": 3,
+      "verdicts": {
+        "not_eligible": 522,
+        "unclear": 447,
+        "eligible": 171
+      },
+      "fails": 634
+    }
   }
 }
