@@ -3,7 +3,7 @@ import type { App } from "../app.js";
 import { visibleText } from "../content.js";
 import { toCrawlError } from "../errors.js";
 import type { Page } from "../pages.js";
-import { excerptAt } from "../text.js";
+import { excerptAt, isPast } from "../text.js";
 import { canonicalUrl, readJobAddress } from "./address.js";
 import { feedFor } from "./feeds.js";
 import { readPostings } from "./posting.js";
@@ -37,13 +37,12 @@ export async function checkJob(app: App, input: string): Promise<JobState> {
       deadline: deadline ?? known?.deadline_at ?? null,
     };
   };
-  const past = (deadline: string | null) => deadline !== null && Date.parse(deadline) < Date.now();
 
   const board = app.jobs.boardOf(known, url);
   if (board) {
     try {
       const { job, url: feed } = await feedFor(board.kind).one(app.net, board.token, board);
-      return past(job.deadlineAt)
+      return isPast(job.deadlineAt)
         ? answer("closed", `The deadline ${job.deadlineAt} in ${feed} has passed.`, job.deadlineAt)
         : answer("open", `Listed in the employer's feed: ${feed}`, job.deadlineAt);
     } catch (error) {
@@ -59,14 +58,13 @@ export async function checkJob(app: App, input: string): Promise<JobState> {
     if (problem.code === "not_found") return answer("closed", problem.message);
     throw problem;
   }
-  return judge(page, url, answer, past);
+  return judge(page, url, answer);
 }
 
 function judge(
   page: Page,
   url: string,
   answer: (state: JobState["state"], evidence: string, deadline?: string | null) => JobState,
-  past: (deadline: string | null) => boolean,
 ): JobState {
   const text = visibleText(page.body);
   const closed = text.match(CLOSED);
@@ -75,7 +73,7 @@ function judge(
   const [posting] = postings;
   if (postings.length === 1 && posting) {
     const { deadlineAt } = posting;
-    return past(deadlineAt)
+    return isPast(deadlineAt)
       ? answer("closed", `The page's own data says it was valid until ${deadlineAt}.`, deadlineAt)
       : answer("open", "The page still publishes this job as structured data.", deadlineAt);
   }

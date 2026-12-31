@@ -3,7 +3,7 @@
  * "fails" needs the posting's own explicit words. Anything else is unclear or
  * not stated, and skills never decide eligibility. Nothing here is stored.
  */
-import { excerptAt } from "../text.js";
+import { excerptAt, isPast } from "../text.js";
 import { find, readBatches, readMarks, readStudy, readYears } from "./facts.js";
 import { countriesIn, countryCode, covers, isRemote, matchesPlace } from "./places.js";
 import { readLevel } from "./titles.js";
@@ -72,7 +72,7 @@ export function checkEligibility(
 function deadline(post: Post): Check | null {
   if (!post.deadline) return null;
   const day = post.deadline.slice(0, 10);
-  return Date.parse(post.deadline) < Date.now()
+  return isPast(post.deadline)
     ? check("deadline", "fails", `Applications closed on ${day}.`, day)
     : check("deadline", "meets", `Open until ${day}.`, day);
 }

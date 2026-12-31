@@ -14,6 +14,14 @@ const judge = (text: string, person: Person, name: string, more = {}) =>
   checkEligibility(post(text, more), person).checks.find((check) => check.name === name)?.result;
 
 describe("eligibility", () => {
+  it("keeps a job on the last day to apply", () => {
+    const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+    const on = (deadline: string) => judge("", {}, "deadline", { deadline });
+    expect(on(new Date(day(0)).toISOString())).toBe("meets");
+    expect(on(day(0))).toBe("meets");
+    expect(on(day(3))).toBe("fails");
+    expect(on(new Date(Date.now() - 60_000).toISOString())).toBe("fails");
+  });
   it.each<[string, Person, string, string, object?]>([
     ["Open to 2026 and 2027 graduates.", { graduation_year: 2027 }, "graduation_batch", "meets"],
     ["Open to 2026 graduates only.", { graduation_year: 2028 }, "graduation_batch", "fails"],

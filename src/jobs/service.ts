@@ -7,7 +7,7 @@ import { type Field, field, type Origin, unknown } from "../evidence.js";
 import type { Model } from "../model.js";
 import type { Net } from "../net.js";
 import type { Page, Pages } from "../pages.js";
-import { cleanCompany, companyKey, oneLine, prettify } from "../text.js";
+import { cleanCompany, companyKey, isPast, oneLine, prettify } from "../text.js";
 import { boardUrl, canonicalUrl, readJobAddress } from "./address.js";
 import { careerLinks } from "./careers.js";
 import employers from "./employers.json" with { type: "json" };
@@ -412,14 +412,14 @@ export class Jobs {
       : null;
     const rows = this.store.db
       .prepare(
-        `SELECT * FROM jobs WHERE state<>'closed' AND (deadline_at IS NULL OR deadline_at>=?)
+        `SELECT * FROM jobs WHERE state<>'closed'
          ${filter.sources ? `AND source_id IN (${filter.sources.map(() => "?").join(",") || "''"})` : ""}`,
       )
-      .all(iso(Date.now()), ...(filter.sources ?? [])) as Job[];
+      .all(...(filter.sources ?? [])) as Job[];
     return rows
       .map((job) => ({ job, score: matchAny(filter.query, job) }))
       .filter(({ job, score }) => {
-        if (score <= 0) return false;
+        if (score <= 0 || isPast(job.deadline_at)) return false;
         const workplace = (JSON.parse(job.extra) as RawJob["extra"]).workplace ?? "";
         if (filter.location && !matchesPlace(`${job.location} ${workplace}`, filter.location))
           return false;

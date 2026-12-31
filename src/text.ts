@@ -121,6 +121,16 @@ export function cleanCompany(value: string): string {
 export const prettify = (token: string) =>
   token.replace(/[-_]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 
+/**
+ * A date without a time lasts until that day has ended everywhere on earth,
+ * so a job is not lost on the last day to apply.
+ */
+export function isPast(deadline: string | null): boolean {
+  if (!deadline) return false;
+  const wholeDay = !deadline.includes("T") || /T00:00:00(?:\.0+)?Z$/.test(deadline);
+  return Date.parse(deadline) + (wholeDay ? 36 * 3_600_000 : 0) < Date.now();
+}
+
 export const toIsoDate = (value: unknown): string | null => {
   if (value === null || value === undefined || value === "") return null;
   const date = new Date(value as string | number);
