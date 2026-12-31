@@ -52,7 +52,7 @@ export function createApp(
     watch,
     scheduler,
     start() {
-      crawls.resumeAll();
+      crawls.keepResuming();
       if (config.SCHEDULER) scheduler.start();
     },
     async close() {

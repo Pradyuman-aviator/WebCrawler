@@ -51,7 +51,7 @@ export type CrawledPage = {
   error: string | null;
 };
 
-const LEASE = 30_000;
+const LEASE = 15_000;
 /** Trying again helps with these only. */
 const PASSING = new Set(["timeout", "network", "http_error"]);
 const FILES =
@@ -61,6 +61,7 @@ const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export class Crawls {
   private readonly running = new Map<string, { crawler?: BasicCrawler; done: Promise<void> }>();
   private closing = false;
+  private timer: NodeJS.Timeout | undefined;
 
   constructor(
     private readonly db: Db,
@@ -96,8 +97,12 @@ export class Crawls {
       .all(id) as CrawledPage[];
   }
 
-  /** Continues crawls that a stopped server left behind. */
-  resumeAll(): void {
+  /** Continues crawls that a stopped server left, once their lease has run out. */
+  keepResuming(): void {
+    this.resumeAll();
+    this.timer = setInterval(() => this.resumeAll(), LEASE).unref();
+  }
+  private resumeAll(): void {
     const rows = this.db.prepare("SELECT id FROM crawls WHERE state='running'").all();
     for (const { id } of rows as Array<{ id: string }>) this.resume(id);
   }
@@ -110,6 +115,7 @@ export class Crawls {
 
   async close(): Promise<void> {
     this.closing = true;
+    clearInterval(this.timer);
     const work = [...this.running.values()];
     for (const { crawler } of work) crawler?.stop();
     await Promise.race([
