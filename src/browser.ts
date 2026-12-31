@@ -177,9 +177,32 @@ const settle = (page: Page) =>
     .catch(() => {})
     .then(() => page.waitForTimeout(300));
 
+const wordsOf = (page: Page) => page.evaluate(() => document.body.textContent);
+/**
+ * After a click the network may still look quiet, so the text itself is
+ * watched: it must change, then rest. A page number often changes before the rows.
+ */
+async function changed(page: Page, before: string | null): Promise<boolean> {
+  try {
+    await page.waitForFunction((old) => document.body.textContent !== old, before, {
+      timeout: 6000,
+    });
+  } catch {
+    return false;
+  }
+  let last = "";
+  for (let rest = 0, i = 0; rest < 3 && i < 25; i += 1) {
+    await page.waitForTimeout(300);
+    const now = (await wordsOf(page)) ?? "";
+    rest = now === last ? rest + 1 : 0;
+    last = now;
+  }
+  return true;
+}
+
 /** Presses a "load more" button that is not part of a form. */
 async function pressMore(page: Page): Promise<boolean> {
-  const before = await page.evaluate(() => document.body.innerHTML.length);
+  const before = await wordsOf(page);
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   const button = page.locator("button, [role=button], a").filter({ hasText: MORE }).last();
   if (await button.isVisible().catch(() => false)) {
@@ -188,21 +211,24 @@ async function pressMore(page: Page): Promise<boolean> {
         !el.closest("form") &&
         (el.tagName !== "A" || !/^https?:/i.test(el.getAttribute("href") ?? "")),
     );
-    if (safe) await button.click({ timeout: 3000 }).catch(() => {});
+    if (safe) {
+      await button.click({ timeout: 3000 }).catch(() => {});
+      return changed(page, before);
+    }
   }
+  // Some lists grow by scrolling alone.
   await settle(page);
-  return (await page.evaluate(() => document.body.innerHTML.length)) > before;
+  return (await wordsOf(page))!.length > before!.length;
 }
 
 /** Opens the next page of a list that has a button for it. */
 async function pressNext(page: Page): Promise<boolean> {
-  const before = await page.evaluate(() => document.body.textContent);
+  const before = await wordsOf(page);
   const button = page.locator(NEXT_BUTTON).last();
   if (!(await button.isVisible().catch(() => false))) return false;
   if (await button.evaluate((el) => el.closest("form") !== null)) return false;
   await button.click({ timeout: 3000 }).catch(() => {});
-  await settle(page);
-  return (await page.evaluate(() => document.body.textContent)) !== before;
+  return changed(page, before);
 }
 
 /** Forms do nothing. The routes block one that is sent another way. */
